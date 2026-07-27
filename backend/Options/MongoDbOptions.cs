@@ -17,4 +17,17 @@ public sealed class MongoDbOptions
 
     [Required]
     public string MappingOutputsCollectionName { get; init; } = "mapping_outputs";
+
+    // Sabit genişlikli desen tanımlarının tutulacağı MongoDB collection adıdır.
+    [Required]
+    public string FixedWidthPatternLibrariesCollectionName { get; init; }
+        = "fixed_width_pattern_libraries";
+
+    [Required]
+    public string PipelineDefinitionsCollectionName { get; init; }
+        = "pipeline_definitions";
+
+    [Required]
+    public string PipelineRunsCollectionName { get; init; }
+        = "pipeline_runs";
 }
