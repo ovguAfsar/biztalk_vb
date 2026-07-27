@@ -1,13 +1,17 @@
+using MappingStudio.Api.Data;
+using MappingStudio.Api.Pipelines.FixedWidth;
 using MappingStudio.Api.Pipelines.FileMapping;
 using MappingStudio.Api.Options;
 using MappingStudio.Api.Repositories;
 using MappingStudio.Api.Services;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using MappingStudio.Api.Hubs;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
+builder.Services.AddSignalR();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -29,9 +33,9 @@ builder.Services
     .Validate(
         options => !string.IsNullOrWhiteSpace(options.InputFilePath),
         "FilePipeline:InputFilePath is required.")
-     .Validate(
-         options => !string.IsNullOrWhiteSpace(options.OutputFilePath),
-         "FilePipeline:OutputFilePath is required.")
+      .Validate(
+          options => !string.IsNullOrWhiteSpace(options.OutputFilePath),
+          "FilePipeline:OutputFilePath is required.")
       .ValidateOnStart();
        
 builder.Services.AddSingleton<IMongoClient>(serviceProvider =>
@@ -51,6 +55,30 @@ builder.Services.AddScoped<IMappingRepository, MappingRepository>();
 builder.Services.AddScoped<IMappingService, MappingService>();
 builder.Services.AddScoped<IMappingOutputRepository, MappingOutputRepository>();
 builder.Services.AddScoped<IMappingOutputService, MappingOutputService>();
+builder.Services.AddScoped<
+    IFixedWidthPatternLibraryRepository,
+    FixedWidthPatternLibraryRepository>();
+builder.Services.AddScoped<
+    IFixedWidthPatternLibraryService,
+    FixedWidthPatternLibraryService>();
+builder.Services.AddScoped<
+    IFixedWidthPatternLibrarySeeder,
+    FixedWidthPatternLibrarySeeder>();
+builder.Services.AddSingleton<
+    IFixedWidthPatternLibraryValidator,
+    FixedWidthPatternLibraryValidator>();
+builder.Services.AddSingleton<IFixedWidthParser, FixedWidthParser>();
+builder.Services.AddScoped<
+    IFixedWidthPatternDetector,
+    FixedWidthPatternDetector>();
+builder.Services.AddSingleton<
+    IPipelineStatusNotifier,
+    SignalRPipelineStatusNotifier>();
+builder.Services.AddScoped<
+    IPipelineDefinitionService,
+    PipelineDefinitionService>();
+builder.Services.AddScoped<IDynamicPipelineRunner, DynamicPipelineRunner>();
+builder.Services.AddScoped<IPipelineRunRepository, PipelineRunRepository>();
 builder.Services.AddScoped<IGetterAdapter, FileGetterAdapter>();
 builder.Services.AddScoped<IRawDataConverter, RawDataJsonConverter>();
 builder.Services.AddScoped<IInputValidator, JsonInputValidator>();
@@ -74,7 +102,8 @@ builder.Services.AddCors(options =>
         {
             policy.WithOrigins(allowedOrigins)
                 .AllowAnyHeader()
-                .AllowAnyMethod();
+                .AllowAnyMethod()
+                .AllowCredentials();
 
             return;
         }
@@ -96,5 +125,6 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseCors("Frontend");
 app.MapControllers();
+app.MapHub<PipelineStatusHub>("/hubs/pipeline-status");
 
 app.Run();

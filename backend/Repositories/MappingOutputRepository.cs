@@ -16,7 +16,7 @@ public sealed class MappingOutputRepository : IMappingOutputRepository
             Builders<MappingOutputDocument>.IndexKeys
                 .Ascending(output => output.MappingId)
                 .Ascending(output => output.OutputHash),
-            new CreateIndexOptions { Name = "ux_mappingId_outputHash", Unique = true }));
+            new CreateIndexOptions { Name = "idx_mappingId_outputHash" }));
         _outputs.Indexes.CreateOne(new CreateIndexModel<MappingOutputDocument>(
             Builders<MappingOutputDocument>.IndexKeys
                 .Ascending(output => output.MappingId)
@@ -28,6 +28,22 @@ public sealed class MappingOutputRepository : IMappingOutputRepository
         MappingOutputDocument output,
         CancellationToken cancellationToken)
     {
+        var filter = Builders<MappingOutputDocument>.Filter.And(
+            Builders<MappingOutputDocument>.Filter.Eq(
+                item => item.MappingId,
+                output.MappingId),
+            Builders<MappingOutputDocument>.Filter.Eq(
+                item => item.OutputHash,
+                output.OutputHash));
+        var existing = await _outputs
+            .Find(filter)
+            .SortByDescending(item => item.SavedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (existing is not null)
+        {
+            return (existing, false);
+        }
+
         try
         {
             await _outputs.InsertOneAsync(output, cancellationToken: cancellationToken);
@@ -35,11 +51,10 @@ public sealed class MappingOutputRepository : IMappingOutputRepository
         }
         catch (MongoWriteException exception) when (exception.WriteError?.Category == ServerErrorCategory.DuplicateKey)
         {
-            var filter = Builders<MappingOutputDocument>.Filter.And(
-                Builders<MappingOutputDocument>.Filter.Eq(item => item.MappingId, output.MappingId),
-                Builders<MappingOutputDocument>.Filter.Eq(item => item.OutputHash, output.OutputHash));
-            var existing = await _outputs.Find(filter).FirstAsync(cancellationToken);
-            return (existing, false);
+            var concurrentExisting = await _outputs
+                .Find(filter)
+                .FirstAsync(cancellationToken);
+            return (concurrentExisting, false);
         }
     }
 }

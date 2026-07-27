@@ -2,6 +2,7 @@ using MappingStudio.Api.DTOs;
 using MappingStudio.Api.Models;
 using MappingStudio.Api.Repositories;
 using MongoDB.Bson;
+using MongoDB.Driver;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -98,10 +99,14 @@ public sealed class MappingService : IMappingService
     };
 
     private readonly IMappingRepository _mappingRepository;
+    private readonly IFixedWidthPatternLibraryService _libraryService;
 
-    public MappingService(IMappingRepository mappingRepository)
+    public MappingService(
+        IMappingRepository mappingRepository,
+        IFixedWidthPatternLibraryService libraryService)
     {
         _mappingRepository = mappingRepository;
+        _libraryService = libraryService;
     }
 
     public async Task<MappingResponse> CreateAsync(CreateMappingRequest? request, CancellationToken cancellationToken)
@@ -125,6 +130,12 @@ public sealed class MappingService : IMappingService
         }
 
         var now = DateTime.UtcNow;
+        var patternType = template is null
+            ? NormalizePatternType(validRequest.PatternType)
+            : NormalizePatternType(template.PatternType);
+        var patternSettings = validRequest.PatternSettings is null
+            ? ClonePatternSettings(template?.PatternSettings)
+            : ToPatternSettingsDocument(validRequest.PatternSettings);
         var mapping = new MappingDocument
         {
             Id = ObjectId.GenerateNewId().ToString(),
@@ -135,12 +146,8 @@ public sealed class MappingService : IMappingService
             SourceTemplateId = template?.Id,
             SourceType = validRequest.SourceType!.Trim().ToLowerInvariant(),
             TargetType = validRequest.TargetType!.Trim().ToLowerInvariant(),
-            PatternType = template is null
-                ? NormalizePatternType(validRequest.PatternType)
-                : NormalizePatternType(template.PatternType),
-            PatternSettings = validRequest.PatternSettings is null
-                ? ClonePatternSettings(template?.PatternSettings)
-                : ToPatternSettingsDocument(validRequest.PatternSettings),
+            PatternType = patternType,
+            PatternSettings = patternSettings,
             Status = DraftStatus,
             SourceSchema = CloneSourceSchemaStructure(template?.SourceSchema),
             TargetSchema = CloneTargetSchema(template?.TargetSchema),
@@ -212,20 +219,22 @@ public sealed class MappingService : IMappingService
         var patternSettings = validRequest.PatternSettings is null
             ? currentMapping.PatternSettings
             : ToPatternSettingsDocument(validRequest.PatternSettings);
-
+        var status = string.IsNullOrWhiteSpace(validRequest.Status)
+            ? DraftStatus
+            : validRequest.Status.Trim().ToLowerInvariant();
         var updatedMapping = await _mappingRepository.UpdateAsync(
-            id,
-            validRequest.Name!.Trim(),
-            string.IsNullOrWhiteSpace(validRequest.Description) ? null : validRequest.Description.Trim(),
-            NormalizeOptionalString(validRequest.Institution),
-            validRequest.IsTemplate ?? currentMapping.IsTemplate,
-            validRequest.SourceType!.Trim().ToLowerInvariant(),
-            validRequest.TargetType!.Trim().ToLowerInvariant(),
-            patternType,
-            patternSettings,
-            string.IsNullOrWhiteSpace(validRequest.Status) ? DraftStatus : validRequest.Status.Trim().ToLowerInvariant(),
-            DateTime.UtcNow,
-            cancellationToken);
+                id,
+                validRequest.Name!.Trim(),
+                string.IsNullOrWhiteSpace(validRequest.Description) ? null : validRequest.Description.Trim(),
+                NormalizeOptionalString(validRequest.Institution),
+                validRequest.IsTemplate ?? currentMapping.IsTemplate,
+                validRequest.SourceType!.Trim().ToLowerInvariant(),
+                validRequest.TargetType!.Trim().ToLowerInvariant(),
+                patternType,
+                patternSettings,
+                status,
+                DateTime.UtcNow,
+                cancellationToken);
 
         if (updatedMapping is null)
         {
@@ -416,10 +425,40 @@ public sealed class MappingService : IMappingService
         }
 
         var patternType = NormalizePatternType(mapping.PatternType);
+        FixedWidthPatternLibraryDocument? outputLibrary = null;
+        if (patternType == MtvPatternType)
+        {
+            outputLibrary = await _libraryService.GetActiveAsync(
+                MtvPatternType,
+                "standard-237",
+                cancellationToken);
+        }
+        else if (patternType == TosPatternType)
+        {
+            var isLineBased = mapping.TargetSchema!.Fields.Any(field =>
+                field.Name.Equals(
+                    "kaynakHesapNo",
+                    StringComparison.OrdinalIgnoreCase));
+            outputLibrary = await _libraryService.GetActiveAsync(
+                TosPatternType,
+                isLineBased ? "satir-bazli-511" : "aad-519",
+                cancellationToken);
+        }
+
         object output = IsVergiPattern(patternType)
-            ? BuildMtvFileOutput(outputs, mapping, warnings, errors)
+            ? BuildMtvFileOutput(
+                outputs,
+                mapping,
+                outputLibrary,
+                warnings,
+                errors)
             : patternType == TosPatternType
-                ? BuildTosFileOutput(outputs, mapping, warnings, errors)
+                ? BuildTosFileOutput(
+                    outputs,
+                    mapping,
+                    outputLibrary,
+                    warnings,
+                    errors)
                 : outputs;
 
         return new TestMappingResponse
@@ -1562,20 +1601,51 @@ public sealed class MappingService : IMappingService
     private static IReadOnlyDictionary<string, object?> BuildMtvFileOutput(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> dataOutputs,
         MappingDocument mapping,
+        FixedWidthPatternLibraryDocument? library,
         ICollection<string> warnings,
         ICollection<string> errors)
     {
-        var header = BuildMtvHeader(mapping.PatternSettings?.MtvHeader, errors);
-        var data = dataOutputs
-            .Select(output => new Dictionary<string, object?>
+        var dataSchema = library is null
+            ? mapping.TargetSchema!.Fields
+            : ToTargetFields(library.Layers.Data);
+        var dataLength = library?.Layers.Data.Length ?? 237;
+        var header = BuildMtvHeader(
+            mapping.PatternSettings?.MtvHeader,
+            library?.Layers.Header,
+            errors);
+        var data = dataOutputs.Select(output =>
+        {
+            // TÖS ile aynı şekilde, kayitTipi gibi sabit şema değerlerini
+            // eşleme girdisinde bulunmasalar bile fiziksel satıra uygular.
+            var fields = output.ToDictionary(
+                entry => entry.Key,
+                entry => entry.Value,
+                StringComparer.OrdinalIgnoreCase);
+
+            foreach (var field in dataSchema.Where(
+                         field => field.FixedValue is not null))
             {
-                ["fields"] = output,
-                ["line"] = BuildFixedWidthLine(output, mapping.TargetSchema!.Fields, 237, errors),
-                ["length"] = 237
-            })
-            .ToList();
+                fields[field.Name] = field.FixedValue;
+            }
+
+            return new Dictionary<string, object?>
+            {
+                ["fields"] = fields,
+                ["line"] = BuildFixedWidthLine(
+                    fields,
+                    dataSchema,
+                    dataLength,
+                    errors),
+                ["length"] = dataLength
+            };
+        }).ToList();
+
         var totalAmount = dataOutputs.Sum(output => TryGetOutputDecimal(output, "tutar", out var amount) ? amount : 0m);
-        var footer = BuildMtvFooter(dataOutputs.Count, totalAmount);
+        var footer = BuildMtvFooter(
+            dataOutputs.Count,
+            totalAmount,
+            library?.Layers.Footer,
+            errors);
         var lines = new[] { header["line"]?.ToString() ?? string.Empty }
             .Concat(data.Select(item => item["line"]?.ToString() ?? string.Empty))
             .Concat(new[] { footer["line"]?.ToString() ?? string.Empty })
@@ -1599,17 +1669,25 @@ public sealed class MappingService : IMappingService
     private static IReadOnlyDictionary<string, object?> BuildTosFileOutput(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> dataOutputs,
         MappingDocument mapping,
+        FixedWidthPatternLibraryDocument? library,
         ICollection<string> warnings,
         ICollection<string> errors)
     {
-        var header = BuildTosHeader(mapping.PatternSettings?.TosHeader, errors);
+        var header = BuildTosHeader(
+            mapping.PatternSettings?.TosHeader,
+            library?.Layers.Header,
+            errors);
         var isLineBased = mapping.TargetSchema!.Fields.Any(field =>
             field.Name.Equals("kaynakHesapNo", StringComparison.OrdinalIgnoreCase));
-        var recordLength = isLineBased ? 511 : 519;
+        var dataSchema = library is null
+            ? mapping.TargetSchema.Fields
+            : ToTargetFields(library.Layers.Data);
+        var recordLength =
+            library?.Layers.Data.Length ?? (isLineBased ? 511 : 519);
         var data = dataOutputs.Select(output =>
         {
             var fields = output.ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.OrdinalIgnoreCase);
-            foreach (var field in mapping.TargetSchema.Fields.Where(field => field.FixedValue is not null))
+            foreach (var field in dataSchema.Where(field => field.FixedValue is not null))
             {
                 fields[field.Name] = field.FixedValue;
             }
@@ -1617,7 +1695,7 @@ public sealed class MappingService : IMappingService
             return new Dictionary<string, object?>
             {
                 ["fields"] = fields,
-                ["line"] = BuildFixedWidthLine(fields, mapping.TargetSchema.Fields, recordLength, errors),
+                ["line"] = BuildFixedWidthLine(fields, dataSchema, recordLength, errors),
                 ["length"] = recordLength
             };
         }).ToList();
@@ -1632,7 +1710,11 @@ public sealed class MappingService : IMappingService
             var lines = data.Select((item, index) =>
             {
                 var amount = TryGetOutputDecimal(dataOutputs[index], "miktar", out var value) ? value : 0m;
-                var footer = BuildTosFooter(1, amount);
+                var footer = BuildTosFooter(
+                    1,
+                    amount,
+                    library?.Layers.Footer,
+                    errors);
                 return string.Concat(header["line"], item["line"], footer["line"]);
             }).ToList();
 
@@ -1647,7 +1729,11 @@ public sealed class MappingService : IMappingService
         }
 
         var totalAmount = dataOutputs.Sum(output => TryGetOutputDecimal(output, "miktar", out var amount) ? amount : 0m);
-        var aadFooter = BuildTosFooter(dataOutputs.Count, totalAmount);
+        var aadFooter = BuildTosFooter(
+            dataOutputs.Count,
+            totalAmount,
+            library?.Layers.Footer,
+            errors);
         var aadLines = new[] { header["line"]?.ToString() ?? string.Empty }
             .Concat(data.Select(item => item["line"]?.ToString() ?? string.Empty))
             .Concat(new[] { aadFooter["line"]?.ToString() ?? string.Empty });
@@ -1665,6 +1751,7 @@ public sealed class MappingService : IMappingService
 
     private static IReadOnlyDictionary<string, object?> BuildTosHeader(
         TosHeaderSettingsDocument? headerSettings,
+        FixedWidthLayerDocument? libraryLayer,
         ICollection<string> errors)
     {
         var fields = new Dictionary<string, object?>
@@ -1676,7 +1763,7 @@ public sealed class MappingService : IMappingService
             ["kurumHesapNo"] = headerSettings?.KurumHesapNo ?? string.Empty,
             ["subeKodu"] = headerSettings?.SubeKodu ?? string.Empty
         };
-        var schema = new List<TargetFieldDocument>
+        var fallbackSchema = new List<TargetFieldDocument>
         {
             CreateOutputField("kayitTipi", 0, 1, "left", " "),
             CreateOutputField("dosyaTarihi", 1, 8, "right", "0"),
@@ -1685,16 +1772,24 @@ public sealed class MappingService : IMappingService
             CreateOutputField("kurumHesapNo", 18, 26, "left", " "),
             CreateOutputField("subeKodu", 44, 5, "right", "0")
         };
+        var schema = libraryLayer is null
+            ? fallbackSchema
+            : ToTargetFields(libraryLayer);
+        var length = libraryLayer?.Length ?? 49;
 
         return new Dictionary<string, object?>
         {
             ["fields"] = fields,
-            ["line"] = BuildFixedWidthLine(fields, schema, 49, errors),
-            ["length"] = 49
+            ["line"] = BuildFixedWidthLine(fields, schema, length, errors),
+            ["length"] = length
         };
     }
 
-    private static IReadOnlyDictionary<string, object?> BuildTosFooter(int recordCount, decimal totalAmount)
+    private static IReadOnlyDictionary<string, object?> BuildTosFooter(
+        int recordCount,
+        decimal totalAmount,
+        FixedWidthLayerDocument? libraryLayer,
+        ICollection<string> errors)
     {
         var fields = new Dictionary<string, object?>
         {
@@ -1703,18 +1798,29 @@ public sealed class MappingService : IMappingService
             ["toplamIslemAdedi"] = recordCount.ToString(CultureInfo.InvariantCulture).PadLeft(6, '0'),
             ["toplamTutar"] = totalAmount.ToString("0.00", CultureInfo.InvariantCulture).PadLeft(21, '0')
         };
-        var line = string.Concat(fields["kayitTipi"], fields["bankaKodu"], fields["toplamIslemAdedi"], fields["toplamTutar"]);
+        var fallbackSchema = new List<TargetFieldDocument>
+        {
+            CreateOutputField("kayitTipi", 0, 1, "left", " "),
+            CreateOutputField("bankaKodu", 1, 4, "right", "0"),
+            CreateOutputField("toplamIslemAdedi", 5, 6, "right", "0"),
+            CreateOutputField("toplamTutar", 11, 21, "right", "0")
+        };
+        var schema = libraryLayer is null
+            ? fallbackSchema
+            : ToTargetFields(libraryLayer);
+        var length = libraryLayer?.Length ?? 32;
 
         return new Dictionary<string, object?>
         {
             ["fields"] = fields,
-            ["line"] = line,
-            ["length"] = 32
+            ["line"] = BuildFixedWidthLine(fields, schema, length, errors),
+            ["length"] = length
         };
     }
 
     private static IReadOnlyDictionary<string, object?> BuildMtvHeader(
         MtvHeaderSettingsDocument? headerSettings,
+        FixedWidthLayerDocument? libraryLayer,
         ICollection<string> errors)
     {
         var fields = new Dictionary<string, object?>
@@ -1725,7 +1831,7 @@ public sealed class MappingService : IMappingService
             ["dosyaTarihi"] = headerSettings?.DosyaTarihi ?? DateTime.UtcNow.ToString("yyyyMMdd", CultureInfo.InvariantCulture),
             ["kurumHesapNo"] = headerSettings?.KurumHesapNo ?? string.Empty
         };
-        var schema = new List<TargetFieldDocument>
+        var fallbackSchema = new List<TargetFieldDocument>
         {
             CreateOutputField("kayitTipi", 0, 1, "left", " "),
             CreateOutputField("subeKodu", 1, 5, "right", "0"),
@@ -1733,16 +1839,24 @@ public sealed class MappingService : IMappingService
             CreateOutputField("dosyaTarihi", 11, 8, "right", "0"),
             CreateOutputField("kurumHesapNo", 19, 17, "right", "0")
         };
+        var schema = libraryLayer is null
+            ? fallbackSchema
+            : ToTargetFields(libraryLayer);
+        var length = libraryLayer?.Length ?? 36;
 
         return new Dictionary<string, object?>
         {
             ["fields"] = fields,
-            ["line"] = BuildFixedWidthLine(fields, schema, 36, errors),
-            ["length"] = 36
+            ["line"] = BuildFixedWidthLine(fields, schema, length, errors),
+            ["length"] = length
         };
     }
 
-    private static IReadOnlyDictionary<string, object?> BuildMtvFooter(int recordCount, decimal totalAmount)
+    private static IReadOnlyDictionary<string, object?> BuildMtvFooter(
+        int recordCount,
+        decimal totalAmount,
+        FixedWidthLayerDocument? libraryLayer,
+        ICollection<string> errors)
     {
         var fields = new Dictionary<string, object?>
         {
@@ -1750,14 +1864,43 @@ public sealed class MappingService : IMappingService
             ["toplamKisi"] = recordCount.ToString(CultureInfo.InvariantCulture).PadLeft(6, '0'),
             ["toplamMiktar"] = totalAmount.ToString("0.00", CultureInfo.InvariantCulture).PadLeft(21, '0')
         };
-        var line = string.Concat(fields["kayitTipi"], fields["toplamKisi"], fields["toplamMiktar"]);
+        var fallbackSchema = new List<TargetFieldDocument>
+        {
+            CreateOutputField("kayitTipi", 0, 1, "left", " "),
+            CreateOutputField("toplamKisi", 1, 6, "right", "0"),
+            CreateOutputField("toplamMiktar", 7, 21, "right", "0")
+        };
+        var schema = libraryLayer is null
+            ? fallbackSchema
+            : ToTargetFields(libraryLayer);
+        var length = libraryLayer?.Length ?? 28;
 
         return new Dictionary<string, object?>
         {
             ["fields"] = fields,
-            ["line"] = line,
-            ["length"] = 28
+            ["line"] = BuildFixedWidthLine(fields, schema, length, errors),
+            ["length"] = length
         };
+    }
+
+    private static IReadOnlyList<TargetFieldDocument> ToTargetFields(
+        FixedWidthLayerDocument layer)
+    {
+        return layer.Fields.Select(field => new TargetFieldDocument
+        {
+            Name = field.Name,
+            DisplayName = field.DisplayName,
+            Type = field.Type,
+            Required = field.Required,
+            Length = field.Length,
+            // Library 1-based, mevcut writer ise 0-based indeks kullanır.
+            StartPosition = field.StartPosition - 1,
+            Format = field.Format,
+            Align = field.Align,
+            PadChar = field.PadChar,
+            FixedValue = field.FixedValue,
+            RequiredForOutput = field.Required
+        }).ToList();
     }
 
     private static TargetFieldDocument CreateOutputField(

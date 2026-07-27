@@ -11,3 +11,8 @@ obj/
 *.suo
 *.log
 
+.DS_Store
+backend/PipelineData/Archive/
+backend/PipelineData/Rejected/
+backend/PipelineData/Processing/
+backend/PipelineData/Output/*.output.*

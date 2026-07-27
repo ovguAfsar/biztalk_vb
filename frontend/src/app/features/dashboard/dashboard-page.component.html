@@ -16,6 +16,15 @@
       <span class="create-card__arrow" aria-hidden="true">→</span>
     </a>
 
+    <a class="create-card" routerLink="/pipelines">
+      <span class="create-card__icon" aria-hidden="true">▶</span>
+      <span class="create-card__content">
+        <strong>{{ isAdmin ? 'Pipeline Builder' : 'Pipeline Çalıştır' }}</strong>
+        <span>{{ isAdmin ? 'Adımları ekleyin, sıralayın ve kullanıcılar için aktif edin.' : 'Tanımlı bir pipeline seçin, dosyanızı yükleyin ve adımları canlı izleyin.' }}</span>
+      </span>
+      <span class="create-card__arrow" aria-hidden="true">→</span>
+    </a>
+
     <section class="recent-work" aria-labelledby="recent-work-title">
       <div class="section-heading">
         <div>

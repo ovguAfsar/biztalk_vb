@@ -11,6 +11,7 @@ import { MappingDetailsPageComponent } from './features/mappings/mapping-details
 import { MappingTestPageComponent } from './features/mappings/mapping-test-page/mapping-test-page.component';
 import { MappingOutputPageComponent } from './features/mappings/mapping-output-page/mapping-output-page.component';
 import { VisualMappingPageComponent } from './features/mappings/visual-mapping-page/visual-mapping-page.component';
+import { PipelineBuilderPageComponent } from './features/pipelines/pipeline-builder-page.component';
 
 export const routes: Routes = [
   {
@@ -26,6 +27,11 @@ export const routes: Routes = [
   {
     path: 'mappings/:mappingId/view',
     component: MappingDetailsPageComponent,
+    canActivate: [roleSelectedGuard]
+  },
+  {
+    path: 'pipelines',
+    component: PipelineBuilderPageComponent,
     canActivate: [roleSelectedGuard]
   },
   {

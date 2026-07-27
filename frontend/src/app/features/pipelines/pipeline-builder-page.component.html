@@ -1,0 +1,328 @@
+<main class="pipeline-page">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">{{ isAdmin ? 'PIPELINE BUILDER' : 'OTOMATİK PIPELINE' }}</p>
+      <h1>{{ isAdmin ? 'Pipeline adımlarını yapılandırın' : 'Tanımlı pipeline ile dosyanızı çalıştırın' }}</h1>
+      <p>{{ isAdmin ? 'Adımları ekleyin, tekrarlayın ve istediğiniz sıraya taşıyın.' : 'Bir pipeline ve dosya seçin; tüm adımları canlı takip edin.' }}</p>
+    </div>
+    <button *ngIf="isAdmin" type="button" class="secondary" (click)="newDefinition()">+ Yeni pipeline</button>
+  </header>
+
+  <p class="alert alert--error" *ngIf="errorMessage">{{ errorMessage }}</p>
+  <p class="alert alert--success" *ngIf="feedbackMessage">{{ feedbackMessage }}</p>
+
+  <div class="workspace">
+    <aside class="pipeline-list">
+      <div class="pipeline-list__heading">
+        <h2>Pipeline'lar</h2>
+        <button
+          type="button"
+          class="pipeline-search-toggle"
+          [attr.aria-expanded]="searchExpanded"
+          aria-label="Pipeline ara"
+          (click)="togglePipelineSearch()"
+        >⌕</button>
+      </div>
+      <label class="pipeline-search" *ngIf="searchExpanded">
+        <span class="visually-hidden">Pipeline ara</span>
+        <input
+          type="search"
+          placeholder="Pipeline ara..."
+          [(ngModel)]="pipelineSearchTerm"
+        >
+      </label>
+      <p *ngIf="isLoading">Yükleniyor...</p>
+      <button
+        *ngFor="let definition of filteredDefinitions"
+        type="button"
+        [class.active]="selected?.id === definition.id"
+        (click)="selectDefinition(definition)"
+      >
+        <strong>{{ definition.name }}</strong>
+        <span>{{ definition.steps.length }} adım · {{ definition.status === 'active' ? 'Aktif' : 'Taslak' }}</span>
+      </button>
+      <p class="empty" *ngIf="!isLoading && definitions.length === 0">
+        {{ isAdmin ? 'Henüz pipeline tanımı yok.' : 'Kullanılabilir aktif pipeline yok.' }}
+      </p>
+      <p class="empty" *ngIf="!isLoading && definitions.length > 0 && filteredDefinitions.length === 0">
+        Aramaya uygun pipeline bulunamadı.
+      </p>
+    </aside>
+
+    <section class="builder" *ngIf="isAdmin; else runner">
+      <div class="definition-fields">
+        <label>
+          Pipeline adı
+          <input [(ngModel)]="draft.name" placeholder="Örn. Maaş dosyası işleme">
+        </label>
+        <label>
+          Açıklama
+          <input [(ngModel)]="draft.description" placeholder="Pipeline ne zaman kullanılacak?">
+        </label>
+        <label>
+          Durum
+          <select [(ngModel)]="draft.status">
+            <option value="draft">Taslak</option>
+            <option value="active">Aktif</option>
+          </select>
+          <small>
+            {{ draft.status === 'active'
+              ? 'Kullanıcı ekranında görünür.'
+              : 'Yalnızca admin görür; kullanıcı ekranına düşmez.' }}
+          </small>
+        </label>
+      </div>
+
+      <div class="section-heading">
+        <h2>Pipeline yapılandırma</h2>
+        <span>{{ draft.steps.length }} adım</span>
+      </div>
+
+      <div class="steps" *ngIf="draft.steps.length > 0; else emptyBuilder">
+        <article
+          class="step-card"
+          *ngFor="let step of draft.steps; let index = index"
+          [draggable]="!isFixedStep(index)"
+          (dragstart)="dragStart(index)"
+          (dragover)="$event.preventDefault()"
+          (drop)="drop(index)"
+        >
+          <span class="drag" [class.drag--locked]="isFixedStep(index)" aria-label="Sürükle">
+            {{ isFixedStep(index) ? '●' : '⠿' }}
+          </span>
+          <span class="step-icon">{{ catalogItem(step.type).icon }}</span>
+          <div class="step-content">
+            <input class="step-name" [(ngModel)]="step.name" aria-label="Adım adı">
+            <span>{{ catalogItem(step.type).description }}</span>
+            <div class="step-settings" *ngIf="step.type === 'validation'">
+              <label>
+                Doğrulama girdisi
+                <select [(ngModel)]="step.settings['scope']">
+                  <option value="raw">Ham veri</option>
+                  <option value="parsed">Ayrıştırılmış veri</option>
+                  <option value="mapped">Eşleştirilmiş veri</option>
+                  <option value="current">O anki çıktı</option>
+                </select>
+              </label>
+            </div>
+            <div class="step-settings" *ngIf="step.type === 'mapping'">
+              <label>
+                Mapping / şablon
+                <select
+                  [(ngModel)]="step.settings['mappingId']"
+                  [disabled]="isLoadingMappings"
+                >
+                  <option value="">
+                    {{ isLoadingMappings ? 'Yükleniyor...' : 'Mapping veya şablon seçin' }}
+                  </option>
+                  <option
+                    *ngFor="let mapping of mappingOptions"
+                    [value]="mapping.id"
+                  >
+                    {{ mappingOptionLabel(mapping) }}
+                  </option>
+                </select>
+              </label>
+              <small *ngIf="!isLoadingMappings && mappingOptions.length === 0">
+                Kullanılabilir tamamlanmış mapping veya şablon bulunamadı.
+              </small>
+            </div>
+          </div>
+          <span class="fixed-badge" *ngIf="isFixedStep(index)">Sabit</span>
+          <div class="step-actions">
+            <ng-container *ngIf="!isFixedStep(index)">
+              <button type="button" (click)="moveStep(index, -1)" [disabled]="index === 1">↑</button>
+              <button type="button" (click)="moveStep(index, 1)" [disabled]="index === draft.steps.length - 2">↓</button>
+              <button type="button" class="remove" (click)="removeStep(index)">×</button>
+            </ng-container>
+          </div>
+        </article>
+      </div>
+      <ng-template #emptyBuilder>
+        <div class="empty-builder">Aşağıdaki katalogdan ilk adımı ekleyin.</div>
+      </ng-template>
+
+      <section class="catalog">
+        <h3>Adım ekle</h3>
+        <div>
+          <button *ngFor="let item of addableCatalog" type="button" (click)="addStep(item)">
+            <span>+</span> {{ item.name }}
+          </button>
+        </div>
+      </section>
+
+      <footer class="builder-actions">
+        <button *ngIf="selected" type="button" class="danger" (click)="deleteSelected()">Sil</button>
+        <button type="button" class="primary" [disabled]="isSaving" (click)="save()">
+          {{ isSaving ? 'Kaydediliyor...' : 'Pipeline’ı kaydet' }}
+        </button>
+      </footer>
+
+      <section class="admin-test" *ngIf="selected">
+        <div>
+          <p class="eyebrow">ADMİN TESTİ</p>
+          <h3>Pipeline’ı dosyayla deneyin</h3>
+          <p *ngIf="selected.status === 'draft'">
+            Test etmek ve kullanıcıya açmak için pipeline durumunu “Aktif” yapıp kaydedin.
+          </p>
+        </div>
+        <label class="file-picker" [class.file-picker--disabled]="selected.status !== 'active'">
+          {{ selectedFile?.name || 'Dosya seç' }}
+          <input
+            type="file"
+            accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"
+            [disabled]="isRunning || selected.status !== 'active'"
+            (change)="chooseFile($event)"
+          >
+        </label>
+        <button
+          type="button"
+          class="primary"
+          [disabled]="!canRunSelected"
+          (click)="run()"
+        >
+          {{ isRunning ? 'Çalışıyor...' : 'Test et' }}
+        </button>
+      </section>
+
+      <div class="run-steps admin-run-steps" *ngIf="selectedFile || runResult">
+        <article
+          *ngFor="let step of selected!.steps; let index = index"
+          [attr.data-status]="stepStatus(step)"
+        >
+          <span class="order">{{ index + 1 }}</span>
+          <span class="step-icon">{{ catalogItem(step.type).icon }}</span>
+          <div>
+            <strong>{{ step.name }}</strong>
+            <small>{{ stepMessage(step) || catalogItem(step.type).description }}</small>
+            <div class="mapping-connections" *ngIf="connectionsFor(step.id).length > 0">
+              <span
+                *ngFor="let connection of connectionsFor(step.id); let connectionIndex = index"
+                class="mapping-connection"
+                [style.--connection-index]="connectionIndex"
+              >
+                <b>{{ connection.sourceField }}</b>
+                <i>→</i>
+                <b>{{ connection.targetField }}</b>
+                <em *ngIf="connection.transformType !== 'direct'">
+                  {{ connection.transformType }}
+                </em>
+              </span>
+            </div>
+          </div>
+          <span class="status">{{ statusLabel(stepStatus(step)) }}</span>
+        </article>
+      </div>
+      <section class="output-panel output-panel--error" *ngIf="runResult && hasRunError()">
+        <header>
+          <div>
+            <p class="eyebrow">PIPELINE DURDURULDU</p>
+            <h3>Hatalar düzeltilmeden çıktı oluşturulmadı</h3>
+          </div>
+        </header>
+        <p *ngFor="let step of runResult.steps">
+          <strong *ngIf="step.status === 'error'">{{ step.name }}:</strong>
+          <span *ngIf="step.status === 'error'"> {{ step.message }}</span>
+        </p>
+      </section>
+      <section class="output-panel" *ngIf="runResult && outputText && !hasRunError()">
+        <header>
+          <div>
+            <p class="eyebrow">OLUŞTURULAN ÇIKTI</p>
+            <h3>{{ outputType }} önizleme</h3>
+          </div>
+          <button type="button" class="download-action" (click)="downloadOutput()">
+            Çıktıyı indir
+          </button>
+        </header>
+        <pre>{{ outputText }}</pre>
+      </section>
+    </section>
+
+    <ng-template #runner>
+      <section class="runner" *ngIf="selected; else noPipeline">
+        <header>
+          <div>
+            <p class="eyebrow">SEÇİLİ PIPELINE</p>
+            <h2>{{ selected.name }}</h2>
+            <p>{{ selected.description || 'Bu pipeline için açıklama girilmemiş.' }}</p>
+          </div>
+          <label class="file-picker">
+            {{ selectedFile?.name || 'Dosya seç' }}
+            <input
+              type="file"
+              accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"
+              [disabled]="isRunning"
+              (change)="chooseFile($event)"
+            >
+          </label>
+        </header>
+
+        <div class="run-steps">
+          <article
+            *ngFor="let step of selected.steps; let index = index"
+            [attr.data-status]="stepStatus(step)"
+          >
+            <span class="order">{{ index + 1 }}</span>
+            <span class="step-icon">{{ catalogItem(step.type).icon }}</span>
+            <div>
+              <strong>{{ step.name }}</strong>
+              <small>{{ stepMessage(step) || catalogItem(step.type).description }}</small>
+              <div class="mapping-connections" *ngIf="connectionsFor(step.id).length > 0">
+                <span
+                  *ngFor="let connection of connectionsFor(step.id); let connectionIndex = index"
+                  class="mapping-connection"
+                  [style.--connection-index]="connectionIndex"
+                >
+                  <b>{{ connection.sourceField }}</b>
+                  <i>→</i>
+                  <b>{{ connection.targetField }}</b>
+                  <em *ngIf="connection.transformType !== 'direct'">
+                    {{ connection.transformType }}
+                  </em>
+                </span>
+              </div>
+            </div>
+            <span class="status">{{ statusLabel(stepStatus(step)) }}</span>
+          </article>
+        </div>
+
+        <button
+          type="button"
+          class="primary run-button"
+          [disabled]="!canRunSelected"
+          (click)="run()"
+        >
+          {{ isRunning ? 'Pipeline çalışıyor...' : 'Pipeline’ı çalıştır' }}
+        </button>
+        <section class="output-panel output-panel--error" *ngIf="runResult && hasRunError()">
+          <header>
+            <div>
+              <p class="eyebrow">PIPELINE DURDURULDU</p>
+              <h3>Hatalar düzeltilmeden çıktı oluşturulmadı</h3>
+            </div>
+          </header>
+          <p *ngFor="let step of runResult.steps">
+            <strong *ngIf="step.status === 'error'">{{ step.name }}:</strong>
+            <span *ngIf="step.status === 'error'"> {{ step.message }}</span>
+          </p>
+        </section>
+        <section class="output-panel" *ngIf="runResult && outputText && !hasRunError()">
+          <header>
+            <div>
+              <p class="eyebrow">OLUŞTURULAN ÇIKTI</p>
+              <h3>{{ outputType }} önizleme</h3>
+            </div>
+            <button type="button" class="download-action" (click)="downloadOutput()">
+              Çıktıyı indir
+            </button>
+          </header>
+          <pre>{{ outputText }}</pre>
+        </section>
+      </section>
+      <ng-template #noPipeline>
+        <div class="empty-builder">Çalıştırılabilecek aktif pipeline bulunmuyor.</div>
+      </ng-template>
+    </ng-template>
+  </div>
+</main>
