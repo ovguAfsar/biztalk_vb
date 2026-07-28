@@ -1,25 +1,66 @@
-<main class="role-page">
-  <section class="role-card" aria-labelledby="role-title">
-    <p class="role-card__eyebrow">MAPPING STUDIO</p>
-    <h1 id="role-title">Nasıl devam etmek istersiniz?</h1>
-    <p class="role-card__description">
-      Bu seçim yalnızca prototip içindeki ekran ve işlem yetkilerini belirler.
-    </p>
+<main class="login-page">
+  <section class="login-card" aria-labelledby="login-title">
+    <div class="login-card__intro">
+      <p class="login-card__eyebrow">MAPPING STUDIO</p>
+      <h1 id="login-title">BizTalk çalışma alanına giriş yapın.</h1>
+      <p class="login-card__description">
+        Mapping ve pipeline işlemleri kullanıcı yetkinize göre açılır.
+      </p>
 
-    <div class="role-options">
-      <button class="role-option role-option--admin" type="button" (click)="continueAs('admin')">
-        <span class="role-option__badge">TAM YETKİ</span>
-        <strong>Admin olarak devam et</strong>
-        <span>Mapping oluşturma, düzenleme, eşleme ve test işlemlerine erişin.</span>
-        <span class="role-option__arrow" aria-hidden="true">→</span>
-      </button>
-
-      <button class="role-option" type="button" (click)="continueAs('user')">
-        <span class="role-option__badge">PIPELINE KULLANICI</span>
-        <strong>Kullanıcı olarak devam et</strong>
-        <span>Tanımlı pipeline’ları çalıştırın ve kayıtlı mappingleri görüntüleyin.</span>
-        <span class="role-option__arrow" aria-hidden="true">→</span>
-      </button>
+      <div class="login-access" aria-label="Yetki özeti">
+        <span>Admin: oluşturma, düzenleme, eşleme ve test</span>
+        <span>Kullanıcı: görüntüleme ve pipeline çalıştırma</span>
+      </div>
     </div>
+
+    <form class="login-form" (ngSubmit)="login()" #loginForm="ngForm" novalidate>
+      <div class="login-form__header">
+        <span>GÜVENLİ GİRİŞ</span>
+        <strong>Hesap bilgileri</strong>
+      </div>
+
+      <label class="login-field" for="login-username">
+        <span>Kullanıcı adı</span>
+        <input
+          id="login-username"
+          name="username"
+          type="text"
+          autocomplete="username"
+          [(ngModel)]="username"
+          required
+        >
+      </label>
+
+      <label class="login-field" for="login-password">
+        <span>Şifre</span>
+        <input
+          id="login-password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          [(ngModel)]="password"
+          required
+        >
+      </label>
+
+      <p class="login-error" *ngIf="errorMessage" role="alert">{{ errorMessage }}</p>
+
+      <button class="login-submit" type="submit" [disabled]="loginForm.invalid || isSubmitting">
+        {{ isSubmitting ? 'Giriş yapılıyor...' : 'Giriş Yap' }}
+      </button>
+
+      <div class="demo-accounts" aria-label="Hazır hesaplar">
+        <p>Hazır hesaplar</p>
+        <button
+          type="button"
+          *ngFor="let account of demoAccounts"
+          (click)="useDemoAccount(account)"
+        >
+          <strong>{{ account.label }}</strong>
+          <span>{{ account.username }} / {{ account.password }}</span>
+          <small>{{ account.description }}</small>
+        </button>
+      </div>
+    </form>
   </section>
 </main>

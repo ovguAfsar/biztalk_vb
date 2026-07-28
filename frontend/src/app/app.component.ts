@@ -14,11 +14,13 @@ import { RoleService } from './core/services/role.service';
         Ana Sayfa
       </a>
     }
-    @if (roleService.hasRole() && router.url !== '/login') {
-      <div class="app-role-controls">
-        <span>{{ roleService.isAdmin() ? 'Admin' : 'Kullanıcı' }}</span>
-        <button type="button" (click)="changeRole()">Rol Değiştir / Çıkış</button>
-      </div>
+    @if (router.url !== '/login') {
+      @if (roleService.currentUser(); as user) {
+        <div class="app-role-controls">
+          <span>{{ user.displayName }} · {{ user.role === 'admin' ? 'Admin' : 'Kullanıcı' }}</span>
+          <button type="button" (click)="changeRole()">Rol Değiştir / Çıkış</button>
+        </div>
+      }
     }
     <div class="app-brand-logo">
       <img
