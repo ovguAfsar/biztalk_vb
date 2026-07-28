@@ -27,7 +27,7 @@ public sealed class FixedWidthPatternDetector : IFixedWidthPatternDetector
         if (string.IsNullOrWhiteSpace(rawData))
         {
             throw new FixedWidthPatternDetectionException(
-                ["Input file is empty."]);
+                ["Girdi dosyası boş."]);
         }
 
         var libraries = await _libraryService.GetAllActiveAsync(
@@ -41,8 +41,8 @@ public sealed class FixedWidthPatternDetector : IFixedWidthPatternDetector
         {
             throw new FixedWidthPatternDetectionException(
                 [
-                    "No active Library pattern matches the input's "
-                    + $"physical line lengths: {DescribeLineLengths(lines)}."
+                    "Girdinin fiziksel satır uzunluklarıyla eşleşen aktif "
+                    + $"bir kütüphane deseni bulunamadı: {DescribeLineLengths(lines)}."
                 ]);
         }
 
@@ -75,15 +75,15 @@ public sealed class FixedWidthPatternDetector : IFixedWidthPatternDetector
 
             throw new FixedWidthPatternDetectionException(
                 [
-                    "Input matches more than one active Library pattern: "
+                    "Girdi birden fazla aktif kütüphane deseniyle eşleşiyor: "
                     + string.Join(", ", matchingPatterns) + "."
                 ]);
         }
 
         throw new FixedWidthPatternDetectionException(
             [
-                "Physical shape matched Library candidates, but field "
-                + "validation failed.",
+                "Fiziksel yapı kütüphane adaylarıyla eşleşti ancak alan "
+                + "doğrulaması başarısız oldu.",
                 .. candidateErrors
             ]);
     }

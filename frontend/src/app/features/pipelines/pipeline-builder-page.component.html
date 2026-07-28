@@ -197,9 +197,8 @@
             <small>{{ stepMessage(step) || catalogItem(step.type).description }}</small>
             <div class="mapping-connections" *ngIf="connectionsFor(step.id).length > 0">
               <span
-                *ngFor="let connection of connectionsFor(step.id); let connectionIndex = index"
+                *ngFor="let connection of connectionsFor(step.id)"
                 class="mapping-connection"
-                [style.--connection-index]="connectionIndex"
               >
                 <b>{{ connection.sourceField }}</b>
                 <i>→</i>
@@ -220,10 +219,16 @@
             <h3>Hatalar düzeltilmeden çıktı oluşturulmadı</h3>
           </div>
         </header>
-        <p *ngFor="let step of runResult.steps">
-          <strong *ngIf="step.status === 'error'">{{ step.name }}:</strong>
-          <span *ngIf="step.status === 'error'"> {{ step.message }}</span>
-        </p>
+        <article class="pipeline-error-detail" *ngFor="let step of errorSteps()">
+          <span class="pipeline-error-icon">!</span>
+          <div>
+            <small>HATA VEREN ADIM</small>
+            <strong>{{ step.name }}</strong>
+            <ul>
+              <li *ngFor="let detail of errorDetails(step.message)">{{ detail }}</li>
+            </ul>
+          </div>
+        </article>
       </section>
       <section class="output-panel" *ngIf="runResult && outputText && !hasRunError()">
         <header>
@@ -270,9 +275,8 @@
               <small>{{ stepMessage(step) || catalogItem(step.type).description }}</small>
               <div class="mapping-connections" *ngIf="connectionsFor(step.id).length > 0">
                 <span
-                  *ngFor="let connection of connectionsFor(step.id); let connectionIndex = index"
+                  *ngFor="let connection of connectionsFor(step.id)"
                   class="mapping-connection"
-                  [style.--connection-index]="connectionIndex"
                 >
                   <b>{{ connection.sourceField }}</b>
                   <i>→</i>
@@ -302,10 +306,16 @@
               <h3>Hatalar düzeltilmeden çıktı oluşturulmadı</h3>
             </div>
           </header>
-          <p *ngFor="let step of runResult.steps">
-            <strong *ngIf="step.status === 'error'">{{ step.name }}:</strong>
-            <span *ngIf="step.status === 'error'"> {{ step.message }}</span>
-          </p>
+          <article class="pipeline-error-detail" *ngFor="let step of errorSteps()">
+            <span class="pipeline-error-icon">!</span>
+            <div>
+              <small>HATA VEREN ADIM</small>
+              <strong>{{ step.name }}</strong>
+              <ul>
+                <li *ngFor="let detail of errorDetails(step.message)">{{ detail }}</li>
+              </ul>
+            </div>
+          </article>
         </section>
         <section class="output-panel" *ngIf="runResult && outputText && !hasRunError()">
           <header>
