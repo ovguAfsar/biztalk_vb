@@ -4,9 +4,11 @@ using MappingStudio.Api.Pipelines.FileMapping;
 using MappingStudio.Api.Options;
 using MappingStudio.Api.Repositories;
 using MappingStudio.Api.Services;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using MappingStudio.Api.Hubs;
+using MappingStudio.Api.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -55,6 +57,9 @@ builder.Services.AddScoped<IMappingRepository, MappingRepository>();
 builder.Services.AddScoped<IMappingService, MappingService>();
 builder.Services.AddScoped<IMappingOutputRepository, MappingOutputRepository>();
 builder.Services.AddScoped<IMappingOutputService, MappingOutputService>();
+builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IPasswordHasher<UserDocument>, PasswordHasher<UserDocument>>();
 builder.Services.AddScoped<
     IFixedWidthPatternLibraryRepository,
     FixedWidthPatternLibraryRepository>();
@@ -115,6 +120,12 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
+    await authService.SeedDefaultUsersAsync(CancellationToken.None);
+}
 
 if (app.Environment.IsDevelopment())
 {
