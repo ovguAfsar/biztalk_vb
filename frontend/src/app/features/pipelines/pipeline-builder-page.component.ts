@@ -44,6 +44,8 @@ const STEP_CATALOG: StepCatalogItem[] = [
   { type: 'notification', name: 'Bildirim', description: 'Çalışma sonucunu bildir', icon: '◉' }
 ];
 
+const VISUAL_UPDATE_INTERVAL_MS = 450;
+
 @Component({
   selector: 'app-pipeline-builder-page',
   standalone: true,
@@ -56,6 +58,15 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
   private readonly mappingApi = inject(MappingApiService);
   private readonly roleService = inject(RoleService);
   private readonly subscriptions = new Subscription();
+  private readonly displayLanguage = (
+    navigator.language
+    || document.documentElement.lang
+    || 'en'
+  ).toLowerCase();
+  private readonly visualUpdateQueue: PipelineStatusUpdate[] = [];
+  private visualUpdateTimer?: ReturnType<typeof setTimeout>;
+  private pendingRunResult?: PipelineRunResult;
+  private backendRunFinished = false;
 
   protected readonly catalog = STEP_CATALOG;
   protected readonly addableCatalog = STEP_CATALOG.filter(
@@ -136,26 +147,7 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.subscriptions.add(
       this.api.updates$.subscribe(update => {
-        this.liveStatuses.set(update.stage, update);
-        this.liveStatuses = new Map(this.liveStatuses);
-        if (update.sourceField && update.targetField) {
-          const connections = [
-            ...(this.mappingConnections.get(update.stage) ?? [])
-          ];
-          if (!connections.some(item =>
-            item.sourceField === update.sourceField
-            && item.targetField === update.targetField)) {
-            connections.push({
-              sourceField: update.sourceField,
-              targetField: update.targetField,
-              transformType: update.transformType ?? 'direct',
-              sequence: update.sequence ?? connections.length + 1
-            });
-            connections.sort((left, right) => left.sequence - right.sequence);
-            this.mappingConnections.set(update.stage, connections);
-            this.mappingConnections = new Map(this.mappingConnections);
-          }
-        }
+        this.enqueueVisualUpdate(update);
       })
     );
     this.loadDefinitions();
@@ -165,6 +157,7 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.resetVisualPlayback();
     this.subscriptions.unsubscribe();
     void this.api.disconnect();
   }
@@ -329,6 +322,9 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
     this.liveStatuses.clear();
     this.mappingConnections.clear();
     this.mappingConnections = new Map(this.mappingConnections);
+    this.resetVisualPlayback();
+    this.backendRunFinished = false;
+    this.pendingRunResult = undefined;
     this.runResult = undefined;
     this.errorMessage = '';
     this.isRunning = true;
@@ -345,16 +341,89 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
       runId,
       this.isAdmin ? 'admin' : 'user'
     ).pipe(finalize(() => {
-      this.isRunning = false;
+      this.backendRunFinished = true;
       void this.api.disconnect();
+      this.finishVisualRunIfReady();
     })).subscribe({
       next: result => {
-        this.runResult = result;
+        this.pendingRunResult = result;
+        this.finishVisualRunIfReady();
       },
       error: error => {
+        this.resetVisualPlayback();
+        this.isRunning = false;
         this.errorMessage = this.readError(error, 'Pipeline çalıştırılamadı.');
       }
     }));
+  }
+
+  private enqueueVisualUpdate(update: PipelineStatusUpdate): void {
+    this.visualUpdateQueue.push(update);
+    if (this.visualUpdateTimer === undefined) {
+      this.playNextVisualUpdate();
+    }
+  }
+
+  private playNextVisualUpdate(): void {
+    const update = this.visualUpdateQueue.shift();
+    if (update) {
+      this.applyVisualUpdate(update);
+    }
+
+    this.visualUpdateTimer = setTimeout(() => {
+      this.visualUpdateTimer = undefined;
+      if (this.visualUpdateQueue.length > 0) {
+        this.playNextVisualUpdate();
+        return;
+      }
+      this.finishVisualRunIfReady();
+    }, VISUAL_UPDATE_INTERVAL_MS);
+  }
+
+  private applyVisualUpdate(update: PipelineStatusUpdate): void {
+    this.liveStatuses.set(update.stage, update);
+    this.liveStatuses = new Map(this.liveStatuses);
+    if (!update.sourceField || !update.targetField) {
+      return;
+    }
+
+    const connections = [
+      ...(this.mappingConnections.get(update.stage) ?? [])
+    ];
+    if (connections.some(item =>
+      item.sourceField === update.sourceField
+      && item.targetField === update.targetField)) {
+      return;
+    }
+
+    connections.push({
+      sourceField: update.sourceField,
+      targetField: update.targetField,
+      transformType: update.transformType ?? 'direct',
+      sequence: update.sequence ?? connections.length + 1
+    });
+    connections.sort((left, right) => left.sequence - right.sequence);
+    this.mappingConnections.set(update.stage, connections);
+    this.mappingConnections = new Map(this.mappingConnections);
+  }
+
+  private finishVisualRunIfReady(): void {
+    if (!this.backendRunFinished
+      || this.visualUpdateQueue.length > 0
+      || this.visualUpdateTimer !== undefined) {
+      return;
+    }
+    this.runResult = this.pendingRunResult;
+    this.pendingRunResult = undefined;
+    this.isRunning = false;
+  }
+
+  private resetVisualPlayback(): void {
+    if (this.visualUpdateTimer !== undefined) {
+      clearTimeout(this.visualUpdateTimer);
+      this.visualUpdateTimer = undefined;
+    }
+    this.visualUpdateQueue.length = 0;
   }
 
   protected downloadOutput(): void {
@@ -380,9 +449,12 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
   }
 
   protected stepMessage(step: PipelineStep): string {
-    return this.liveStatuses.get(step.id)?.message
+    const message = this.liveStatuses.get(step.id)?.message
       ?? this.runResult?.steps.find(item => item.stepId === step.id)?.message
       ?? '';
+    return this.stepStatus(step) === 'error'
+      ? this.formatPipelineError(message)
+      : message;
   }
 
   protected statusLabel(status: string): string {
@@ -402,6 +474,20 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
 
   protected hasRunError(): boolean {
     return this.runResult?.steps.some(step => step.status === 'error') === true;
+  }
+
+  protected errorSteps(): PipelineRunResult['steps'] {
+    return this.runResult?.steps.filter(step => step.status === 'error') ?? [];
+  }
+
+  protected errorDetails(message?: string): string[] {
+    if (!message?.trim()) {
+      return ['Bu adım başarısız oldu ancak ayrıntılı hata mesajı alınamadı.'];
+    }
+    return message
+      .split('|')
+      .map(detail => this.formatPipelineError(detail.trim()))
+      .filter(Boolean);
   }
 
   protected connectionsFor(stepId: string): MappingConnectionView[] {
@@ -526,6 +612,116 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
       return error.error?.detail || error.error?.title || fallback;
     }
     return fallback;
+  }
+
+  private formatPipelineError(message: string): string {
+    if (!this.displayLanguage.startsWith('tr')) {
+      return message
+        .replace(
+          /Sabit genişlikli dosya deseni algılanamadı\.?/gi,
+          'Fixed-width pattern could not be detected.'
+        )
+        .replace(
+          /Zorunlu hedef alan ['“]([^'”]+)['”] için eşleşen değer bulunamadı\./gi,
+          "Required target field '$1' has no mapped value."
+        )
+        .replace(
+          /Kaynak dosyada ['“]([^'”]+)['”] alanı bulunamadı\./gi,
+          "Source field '$1' was not found in the input."
+        )
+        .replace(
+          /['“]([^'”]+)['”] hedef alanı sabit genişlikli çıktı oluşturulurken kesildi\./gi,
+          "Target field '$1' was truncated while building fixed-width output."
+        )
+        .replace(/Kaynak dosya boş\.?/gi, 'Source file is empty.')
+        .replace(/Ham veri boş\.?/gi, 'Raw data is empty.')
+        .replace(
+          /Önce parse adımı çalışmalıdır\.?/gi,
+          'The parse step must run first.'
+        )
+        .replace(
+          /Doğrulanacak çıktı bulunamadı\.?/gi,
+          'No output was found to validate.'
+        )
+        .replace(
+          /İşlenecek çıktı bulunamadı\.?/gi,
+          'No output was found to process.'
+        )
+        .replace(
+          /Eşleştirme tanımındaki hedef alan boş\.?/gi,
+          'The target field in the mapping definition is empty.'
+        )
+        .replace(
+          /'([^']+)' hedef alanı için '([^']+)' dönüşüm türü desteklenmiyor\./gi,
+          "Transform type '$2' is not supported for target field '$1'."
+        )
+        .replace(
+          /'([^']+)' hedef alanı (\d+) karakter bekliyor ancak (\d+) karakterlik değer geldi\. Değer kesilmedi\./gi,
+          "Target field '$1' expects $2 characters but received $3. The value was not truncated."
+        )
+        .replace(
+          /'([^']+)' hedef alanı YYYYMMDD biçimine dönüştürülemedi\./gi,
+          "Target field '$1' could not be formatted as YYYYMMDD."
+        )
+        .replace(
+          /'([^']+)' hedef alanı ondalıklı tutar biçimine dönüştürülemedi\./gi,
+          "Target field '$1' could not be formatted as a decimal amount."
+        )
+        .replace(
+          /'([^']+)' hedef alanı için kaynak alan boş\.?/gi,
+          "The source field for target field '$1' is empty."
+        );
+    }
+
+    return message
+      .replace(
+        /Fixed-width pattern could not be detected\.?/gi,
+        'Sabit genişlikli dosya deseni algılanamadı.'
+      )
+      .replace(
+        /Required target field '([^']+)' has no mapped value\./gi,
+        'Zorunlu hedef alan “$1” için eşleşen değer bulunamadı.'
+      )
+      .replace(
+        /Source field '([^']+)' was not found in input\./gi,
+        'Kaynak dosyada “$1” alanı bulunamadı.'
+      )
+      .replace(
+        /Target field '([^']+)' was truncated while building fixed-width output\./gi,
+        '“$1” hedef alanı sabit genişlikli çıktı oluşturulurken kesildi.'
+      )
+      .replace(
+        /Input file is empty\.?/gi,
+        'Girdi dosyası boş.'
+      )
+      .replace(
+        /Physical line (\d+) is empty\.?/gi,
+        'Fiziksel satır $1 boş.'
+      )
+      .replace(
+        /Input does not contain the required file layers\.?/gi,
+        'Girdi, zorunlu dosya katmanlarını içermiyor.'
+      )
+      .replace(
+        /Input matches more than one active Library pattern/gi,
+        'Girdi birden fazla aktif kütüphane deseniyle eşleşiyor'
+      )
+      .replace(
+        /No active Library pattern matches the input's physical line lengths/gi,
+        'Girdinin fiziksel satır uzunluklarıyla eşleşen aktif bir kütüphane deseni bulunamadı'
+      )
+      .replace(
+        /Target field '([^']+)' expects length (\d+) but received value of length (\d+)\. Value was not truncated\./gi,
+        '“$1” hedef alanı $2 karakter bekliyor ancak $3 karakterlik değer geldi. Değer kesilmedi.'
+      )
+      .replace(
+        /Target field '([^']+)' could not be formatted as YYYYMMDD\./gi,
+        '“$1” hedef alanı YYYYMMDD biçimine dönüştürülemedi.'
+      )
+      .replace(
+        /Target field '([^']+)' could not be formatted as decimal amount\./gi,
+        '“$1” hedef alanı ondalıklı tutar biçimine dönüştürülemedi.'
+      );
   }
 
   private readFileContent(output: unknown): string | null {

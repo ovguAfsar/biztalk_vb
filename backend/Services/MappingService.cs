@@ -1212,7 +1212,7 @@ public sealed class MappingService : IMappingService
 
             if (string.IsNullOrWhiteSpace(targetField))
             {
-                errors.Add("Target field is empty in a mapping definition.");
+                errors.Add("Eşleştirme tanımındaki hedef alan boş.");
                 continue;
             }
 
@@ -1222,7 +1222,7 @@ public sealed class MappingService : IMappingService
                     CopySourceValue(input, output, warnings, mappingDefinition.SourceField, targetField);
                     break;
                 case "constant":
-                    warnings.Add($"Constant transform for target field '{targetField}' has no constantValue configured.");
+                    warnings.Add($"'{targetField}' hedef alanının sabit dönüşümü için constantValue ayarlanmamış.");
                     break;
                 case "concat":
                     ConcatSourceValues(input, output, warnings, mappingDefinition.SourceField, targetField);
@@ -1258,7 +1258,7 @@ public sealed class MappingService : IMappingService
                         value => value.Trim());
                     break;
                 default:
-                    errors.Add($"Unsupported transformType '{mappingDefinition.TransformType}' for target field '{targetField}'.");
+                    errors.Add($"'{targetField}' hedef alanı için '{mappingDefinition.TransformType}' dönüşüm türü desteklenmiyor.");
                     break;
             }
         }
@@ -1653,7 +1653,7 @@ public sealed class MappingService : IMappingService
 
         if (mapping.PatternSettings?.MtvHeader is null)
         {
-            warnings.Add("MTV Header ayarlari bulunamadi; header bos/default degerlerle uretildi.");
+            warnings.Add("MTV başlık ayarları bulunamadı; başlık boş veya varsayılan değerlerle üretildi.");
         }
 
         return new Dictionary<string, object?>
@@ -1702,7 +1702,7 @@ public sealed class MappingService : IMappingService
 
         if (mapping.PatternSettings?.TosHeader is null)
         {
-            warnings.Add("TOS Header ayarlari bulunamadi; header bos/default degerlerle uretildi.");
+            warnings.Add("TOS başlık ayarları bulunamadı; başlık boş veya varsayılan değerlerle üretildi.");
         }
 
         if (isLineBased)
@@ -1943,7 +1943,7 @@ public sealed class MappingService : IMappingService
 
             if (value.Length > length)
             {
-                errors.Add($"Target field '{field.Name}' was truncated while building fixed-width output.");
+                errors.Add($"'{field.Name}' hedef alanı sabit genişlikli çıktı oluşturulurken kesildi.");
             }
 
             for (var index = 0; index < normalizedValue.Length; index++)
@@ -2008,7 +2008,7 @@ public sealed class MappingService : IMappingService
 
                 if (field.Required)
                 {
-                    errors.Add($"Required target field '{field.Name}' has no mapped value.");
+                    errors.Add($"Zorunlu hedef alan '{field.Name}' için eşleşen değer bulunamadı.");
                 }
 
                 continue;
@@ -2070,7 +2070,7 @@ public sealed class MappingService : IMappingService
 
         if (normalizedValue.Length > length)
         {
-            errors.Add($"Target field '{field.Name}' expects length {length} but received value of length {normalizedValue.Length}. Value was not truncated.");
+            errors.Add($"'{field.Name}' hedef alanı {length} karakter bekliyor ancak {normalizedValue.Length} karakterlik değer geldi. Değer kesilmedi.");
             return normalizedValue;
         }
 
@@ -2100,7 +2100,7 @@ public sealed class MappingService : IMappingService
             return dateValue.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         }
 
-        warnings.Add($"Target field '{fieldName}' could not be formatted as YYYYMMDD.");
+        warnings.Add($"'{fieldName}' hedef alanı YYYYMMDD biçimine dönüştürülemedi.");
         return fallbackText;
     }
 
@@ -2115,7 +2115,7 @@ public sealed class MappingService : IMappingService
             return decimalValue.ToString("0.00", CultureInfo.InvariantCulture);
         }
 
-        warnings.Add($"Target field '{fieldName}' could not be formatted as decimal amount.");
+        warnings.Add($"'{fieldName}' hedef alanı ondalıklı tutar biçimine dönüştürülemedi.");
         return fallbackText;
     }
 
@@ -2166,13 +2166,13 @@ public sealed class MappingService : IMappingService
     {
         if (string.IsNullOrWhiteSpace(sourceField))
         {
-            warnings.Add($"Source field is empty for target field '{targetField}'.");
+            warnings.Add($"'{targetField}' hedef alanı için kaynak alan boş.");
             return;
         }
 
         if (!input.TryGetValue(sourceField, out var value))
         {
-            warnings.Add($"Source field '{sourceField}' was not found in input.");
+            warnings.Add($"Kaynak dosyada '{sourceField}' alanı bulunamadı.");
             return;
         }
 
@@ -2188,13 +2188,13 @@ public sealed class MappingService : IMappingService
     {
         if (string.IsNullOrWhiteSpace(sourceField))
         {
-            warnings.Add($"Source field is empty for target field '{targetField}'.");
+            warnings.Add($"'{targetField}' hedef alanı için kaynak alan boş.");
             return;
         }
 
         if (!input.TryGetValue(sourceField, out var value))
         {
-            warnings.Add($"Source field '{sourceField}' was not found in input.");
+            warnings.Add($"Kaynak dosyada '{sourceField}' alanı bulunamadı.");
             return;
         }
 
@@ -2211,7 +2211,7 @@ public sealed class MappingService : IMappingService
         var sourceFields = GetSourceFieldNames(sourceField);
         if (sourceFields.Count == 0)
         {
-            warnings.Add($"Source field is empty for target field '{targetField}'.");
+            warnings.Add($"'{targetField}' hedef alanı için kaynak alan boş.");
             return;
         }
 
@@ -2220,7 +2220,7 @@ public sealed class MappingService : IMappingService
         {
             if (!input.TryGetValue(fieldName, out var value))
             {
-                warnings.Add($"Source field '{fieldName}' was not found in input.");
+                warnings.Add($"Kaynak dosyada '{fieldName}' alanı bulunamadı.");
                 continue;
             }
 
@@ -2239,13 +2239,13 @@ public sealed class MappingService : IMappingService
     {
         if (string.IsNullOrWhiteSpace(sourceField))
         {
-            warnings.Add($"Source field is empty for target field '{targetField}'.");
+            warnings.Add($"'{targetField}' hedef alanı için kaynak alan boş.");
             return;
         }
 
         if (!input.TryGetValue(sourceField, out var value))
         {
-            warnings.Add($"Source field '{sourceField}' was not found in input.");
+            warnings.Add($"Kaynak dosyada '{sourceField}' alanı bulunamadı.");
             return;
         }
 
@@ -2262,13 +2262,13 @@ public sealed class MappingService : IMappingService
     {
         if (string.IsNullOrWhiteSpace(sourceField))
         {
-            warnings.Add($"Source field is empty for target field '{targetField}'.");
+            warnings.Add($"'{targetField}' hedef alanı için kaynak alan boş.");
             return;
         }
 
         if (!input.TryGetValue(sourceField, out var value))
         {
-            warnings.Add($"Source field '{sourceField}' was not found in input.");
+            warnings.Add($"Kaynak dosyada '{sourceField}' alanı bulunamadı.");
             return;
         }
 

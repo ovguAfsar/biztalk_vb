@@ -6,7 +6,7 @@ namespace MappingStudio.Api.Pipelines.FixedWidth;
 public sealed class FixedWidthPatternDetectionException : Exception
 {
     public FixedWidthPatternDetectionException(IEnumerable<string> errors)
-        : base("Fixed-width pattern could not be detected.")
+        : base("Sabit genişlikli dosya deseni algılanamadı.")
     {
         Errors = errors.ToArray();
     }
