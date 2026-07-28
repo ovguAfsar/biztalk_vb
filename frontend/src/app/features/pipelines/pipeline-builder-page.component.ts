@@ -59,8 +59,8 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
   private readonly roleService = inject(RoleService);
   private readonly subscriptions = new Subscription();
   private readonly displayLanguage = (
-    navigator.language
-    || document.documentElement.lang
+    document.documentElement.lang
+    || navigator.language
     || 'en'
   ).toLowerCase();
   private readonly visualUpdateQueue: PipelineStatusUpdate[] = [];
