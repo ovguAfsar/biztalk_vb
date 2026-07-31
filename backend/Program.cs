@@ -39,6 +39,11 @@ builder.Services
           options => !string.IsNullOrWhiteSpace(options.OutputFilePath),
           "FilePipeline:OutputFilePath is required.")
       .ValidateOnStart();
+
+builder.Services
+    .AddOptions<FtpOptions>()
+    .Bind(builder.Configuration.GetSection(FtpOptions.SectionName))
+    .ValidateDataAnnotations();
        
 builder.Services.AddSingleton<IMongoClient>(serviceProvider =>
 {
@@ -84,8 +89,35 @@ builder.Services.AddScoped<
     PipelineDefinitionService>();
 builder.Services.AddScoped<IDynamicPipelineRunner, DynamicPipelineRunner>();
 builder.Services.AddScoped<IPipelineRunRepository, PipelineRunRepository>();
-builder.Services.AddScoped<IGetterAdapter, FileGetterAdapter>();
+
+string getterType = builder.Configuration[
+    $"{FilePipelineOptions.SectionName}:GetterType"] ?? "File";
+
+builder.Services.AddScoped<FileGetterAdapter>();
+builder.Services.AddScoped<FtpGetterAdapter>();
+
+if (getterType.Equals("Ftp", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<IGetterAdapter>(serviceProvider =>
+        serviceProvider.GetRequiredService<FtpGetterAdapter>());
+}
+else if (getterType.Equals("File", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<IGetterAdapter>(serviceProvider =>
+        serviceProvider.GetRequiredService<FileGetterAdapter>());
+}
+else
+{
+    throw new InvalidOperationException(
+        $"Unsupported FilePipeline getter type: '{getterType}'.");
+}
+
 builder.Services.AddScoped<IRawDataConverter, RawDataJsonConverter>();
+builder.Services.AddSingleton<Utf8PipelineInputDecoder>();
+builder.Services.AddSingleton<XlsxPipelineInputDecoder>();
+builder.Services.AddSingleton<
+    IPipelineInputDecoder,
+    PipelineInputDecoder>();
 builder.Services.AddScoped<IInputValidator, JsonInputValidator>();
 builder.Services.AddScoped<ISenderAdapter, FileSenderAdapter>();
 builder.Services.AddScoped<IFileMappingPipeline, FileMappingPipeline>();

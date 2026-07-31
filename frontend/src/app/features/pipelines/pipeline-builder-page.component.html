@@ -161,20 +161,51 @@
       <section class="admin-test" *ngIf="selected">
         <div>
           <p class="eyebrow">ADMİN TESTİ</p>
-          <h3>Pipeline’ı dosyayla deneyin</h3>
+          <h3>Pipeline’ı kaynakla deneyin</h3>
           <p *ngIf="selected.status === 'draft'">
             Test etmek ve kullanıcıya açmak için pipeline durumunu “Aktif” yapıp kaydedin.
           </p>
         </div>
-        <label class="file-picker" [class.file-picker--disabled]="selected.status !== 'active'">
-          {{ selectedFile?.name || 'Dosya seç' }}
-          <input
-            type="file"
-            accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"
-            [disabled]="isRunning || selected.status !== 'active'"
-            (change)="chooseFile($event)"
+        <div class="source-picker">
+          <label>
+            Kaynak
+            <select
+              [(ngModel)]="sourceType"
+              [disabled]="isRunning || selected.status !== 'active'"
+              (ngModelChange)="changeSourceType()"
+            >
+              <option value="upload">Dosya yükle</option>
+              <option value="ftp">FTP</option>
+            </select>
+          </label>
+          <label
+            *ngIf="sourceType === 'upload'"
+            class="file-picker"
+            [class.file-picker--disabled]="selected.status !== 'active'"
           >
-        </label>
+            {{ selectedFile?.name || 'Dosya seç' }}
+            <input
+              type="file"
+              accept=".xlsx,.csv,.txt,.json,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"
+              [disabled]="isRunning || selected.status !== 'active'"
+              (change)="chooseFile($event)"
+            >
+          </label>
+          <label *ngIf="sourceType === 'ftp'" class="ftp-path">
+            FTP dosyası
+            <select
+              [(ngModel)]="ftpPath"
+              [disabled]="isRunning || isLoadingFtpFiles || selected.status !== 'active'"
+            >
+              <option value="">
+                {{ isLoadingFtpFiles ? 'Dosyalar yükleniyor...' : 'FTP dosyası seçin' }}
+              </option>
+              <option *ngFor="let ftpFile of ftpFiles" [value]="ftpFile.path">
+                {{ ftpFile.name }}
+              </option>
+            </select>
+          </label>
+        </div>
         <button
           type="button"
           class="primary"
@@ -185,7 +216,7 @@
         </button>
       </section>
 
-      <div class="run-steps admin-run-steps" *ngIf="selectedFile || runResult">
+      <div class="run-steps admin-run-steps" *ngIf="selectedFile || sourceType === 'ftp' || runResult">
         <article
           *ngFor="let step of selected!.steps; let index = index"
           [attr.data-status]="stepStatus(step)"
@@ -252,15 +283,42 @@
             <h2>{{ selected.name }}</h2>
             <p>{{ selected.description || 'Bu pipeline için açıklama girilmemiş.' }}</p>
           </div>
-          <label class="file-picker">
-            {{ selectedFile?.name || 'Dosya seç' }}
-            <input
-              type="file"
-              accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"
-              [disabled]="isRunning"
-              (change)="chooseFile($event)"
-            >
-          </label>
+          <div class="source-picker">
+            <label>
+              Kaynak
+              <select
+                [(ngModel)]="sourceType"
+                [disabled]="isRunning"
+                (ngModelChange)="changeSourceType()"
+              >
+                <option value="upload">Dosya yükle</option>
+                <option value="ftp">FTP</option>
+              </select>
+            </label>
+            <label *ngIf="sourceType === 'upload'" class="file-picker">
+              {{ selectedFile?.name || 'Dosya seç' }}
+              <input
+                type="file"
+                accept=".xlsx,.csv,.txt,.json,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv"
+                [disabled]="isRunning"
+                (change)="chooseFile($event)"
+              >
+            </label>
+            <label *ngIf="sourceType === 'ftp'" class="ftp-path">
+              FTP dosyası
+              <select
+                [(ngModel)]="ftpPath"
+                [disabled]="isRunning || isLoadingFtpFiles"
+              >
+                <option value="">
+                  {{ isLoadingFtpFiles ? 'Dosyalar yükleniyor...' : 'FTP dosyası seçin' }}
+                </option>
+                <option *ngFor="let ftpFile of ftpFiles" [value]="ftpFile.path">
+                  {{ ftpFile.name }}
+                </option>
+              </select>
+            </label>
+          </div>
         </header>
 
         <div class="run-steps">

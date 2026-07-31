@@ -319,7 +319,7 @@ select option {
 
 .admin-test {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: minmax(220px, 1fr) minmax(250px, auto) auto;
   gap: 14px;
   align-items: center;
   margin-top: 28px;
@@ -424,6 +424,38 @@ select option {
 .file-picker--disabled {
   opacity: .45;
   cursor: not-allowed;
+}
+
+.source-picker {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.source-picker > label:not(.file-picker) {
+  display: grid;
+  gap: 6px;
+  color: #6f430c;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.source-picker select {
+  min-height: 44px;
+  border: 1px solid #e0a24b;
+  border-radius: 12px;
+  background: #fffaf0;
+  color: #4c3212;
+  font: inherit;
+}
+
+.source-picker select {
+  padding: 0 34px 0 12px;
+}
+
+.ftp-path select {
+  width: 220px;
+  padding: 0 12px;
 }
 
 .run-steps {

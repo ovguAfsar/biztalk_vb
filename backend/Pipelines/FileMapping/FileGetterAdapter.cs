@@ -16,7 +16,7 @@ public sealed class FileGetterAdapter : IGetterAdapter
             environment.ContentRootPath);
     }
 
-    public async Task<string> GetDataAsync(
+    public async Task<PipelineInput> GetDataAsync(
         CancellationToken cancellationToken)
     {
         if (!File.Exists(_inputFilePath))
@@ -25,12 +25,19 @@ public sealed class FileGetterAdapter : IGetterAdapter
                 "Pipeline input file was not found.",
                 _inputFilePath);
         }
-        return await File.ReadAllTextAsync(
+        var fileInfo = new FileInfo(_inputFilePath);
+        PipelineInputMetadata.EnsureAllowedSize(
+            fileInfo.Length,
+            fileInfo.Name);
+
+        byte[] content = await File.ReadAllBytesAsync(
             _inputFilePath,
             cancellationToken);
+
+        return CreateInput(fileInfo.Name, content);
     }
 
-    public async Task<IReadOnlyList<PipelineInputFile>> GetFilesAsync(
+    public async Task<IReadOnlyList<PipelineInput>> GetFilesAsync(
         CancellationToken cancellationToken)
     {
         string? inputDirectory = Path.GetDirectoryName(_inputFilePath);
@@ -43,25 +50,37 @@ public sealed class FileGetterAdapter : IGetterAdapter
         }
 
         string[] filePaths = Directory
-            .EnumerateFiles(inputDirectory, "*.json", SearchOption.TopDirectoryOnly)
+            .EnumerateFiles(inputDirectory, "*", SearchOption.TopDirectoryOnly)
+            .Where(PipelineInputMetadata.IsSupported)
             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var files = new List<PipelineInputFile>(filePaths.Length);
+        var files = new List<PipelineInput>(filePaths.Length);
 
         foreach (string filePath in filePaths)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            string content = await File.ReadAllTextAsync(
+            var fileInfo = new FileInfo(filePath);
+            PipelineInputMetadata.EnsureAllowedSize(
+                fileInfo.Length,
+                fileInfo.Name);
+
+            byte[] content = await File.ReadAllBytesAsync(
                 filePath,
                 cancellationToken);
 
-            files.Add(new PipelineInputFile(
-                Path.GetFileName(filePath),
-                content));
+            files.Add(CreateInput(fileInfo.Name, content));
         }
 
         return files;
     }
+
+    private static PipelineInput CreateInput(
+        string fileName,
+        byte[] content) =>
+        new(
+            fileName,
+            PipelineInputMetadata.GetContentType(fileName),
+            content);
 }
