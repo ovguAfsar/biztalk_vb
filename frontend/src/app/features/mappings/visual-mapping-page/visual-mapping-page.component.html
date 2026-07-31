@@ -524,7 +524,7 @@
           >
             {{ isMarkingTemplate ? 'Şablon Kaydediliyor...' : 'Şablon Olarak Kaydet' }}
           </button>
-          <span class="template-saved-badge" *ngIf="mapping?.isTemplate">Şablon</span>
+          <span class="template-saved-badge" *ngIf="mapping.isTemplate">Şablon</span>
           <button class="secondary-action" type="button" (click)="saveMappings()" [disabled]="!canSubmitMappings">
             <span *ngIf="!isSaving">Kaydet</span>
             <span *ngIf="isSaving">Kaydediliyor...</span>
