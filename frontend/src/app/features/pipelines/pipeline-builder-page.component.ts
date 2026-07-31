@@ -7,6 +7,7 @@ import { Subscription, finalize } from 'rxjs';
 import {
   PipelineDefinition,
   PipelineDefinitionApiService,
+  FtpRemoteFile,
   PipelineRunResult,
   PipelineStatusUpdate,
   PipelineStep,
@@ -78,6 +79,10 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
   protected selected?: PipelineDefinition;
   protected draft: SavePipelineDefinition = this.emptyDraft();
   protected selectedFile?: File;
+  protected sourceType: 'upload' | 'ftp' = 'upload';
+  protected ftpPath = '';
+  protected ftpFiles: FtpRemoteFile[] = [];
+  protected isLoadingFtpFiles = false;
   protected runResult?: PipelineRunResult;
   protected liveStatuses = new Map<string, PipelineStatusUpdate>();
   protected mappingConnections = new Map<string, MappingConnectionView[]>();
@@ -97,7 +102,9 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
   protected get canRunSelected(): boolean {
     return !!this.selected
       && this.selected.status === 'active'
-      && !!this.selectedFile
+      && (this.sourceType === 'ftp'
+        ? !!this.ftpPath.trim()
+        : !!this.selectedFile)
       && !this.isRunning;
   }
 
@@ -294,12 +301,11 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
     }
 
     try {
-      if (file.name.toLowerCase().endsWith('.xlsx')
-        || file.name.toLowerCase().endsWith('.csv')) {
+      if (file.name.toLowerCase().endsWith('.csv')) {
         const excel = await readExcelColumns(file);
         this.selectedFile = new File(
           [JSON.stringify(excel.records)],
-          file.name,
+          file.name.replace(/\.csv$/i, '.json'),
           { type: 'application/json' }
         );
       } else {
@@ -314,8 +320,41 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
     }
   }
 
+  protected changeSourceType(): void {
+    this.errorMessage = '';
+    this.resetRun();
+    if (this.sourceType === 'ftp') {
+      this.loadFtpFiles();
+    }
+  }
+
+  protected loadFtpFiles(): void {
+    if (this.isLoadingFtpFiles) {
+      return;
+    }
+    this.isLoadingFtpFiles = true;
+    this.ftpPath = '';
+    this.subscriptions.add(this.api.getFtpFiles().pipe(finalize(() => {
+      this.isLoadingFtpFiles = false;
+    })).subscribe({
+      next: files => {
+        this.ftpFiles = files;
+        this.ftpPath = files[0]?.path ?? '';
+        if (files.length === 0) {
+          this.errorMessage = 'FTP klasöründe uygun dosya bulunamadı.';
+        }
+      },
+      error: error => {
+        this.ftpFiles = [];
+        this.errorMessage = this.readError(
+          error,
+          'FTP dosyaları alınamadı.');
+      }
+    }));
+  }
+
   protected async run(): Promise<void> {
-    if (!this.selected || !this.selectedFile || this.isRunning) {
+    if (!this.selected || !this.canRunSelected) {
       return;
     }
     const runId = crypto.randomUUID().replaceAll('-', '');
@@ -339,7 +378,9 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
       this.selected.id,
       this.selectedFile,
       runId,
-      this.isAdmin ? 'admin' : 'user'
+      this.isAdmin ? 'admin' : 'user',
+      this.sourceType,
+      this.sourceType === 'ftp' ? this.ftpPath.trim() : undefined
     ).pipe(finalize(() => {
       this.backendRunFinished = true;
       void this.api.disconnect();

@@ -1,6 +1,7 @@
 using System.Text;
 using MappingStudio.Api.Models;
 using MappingStudio.Api.Services;
+using MappingStudio.Api.Pipelines.FileMapping;
 using Microsoft.AspNetCore.Mvc;
 using MongoDB.Bson;
 
@@ -14,15 +15,21 @@ public sealed class PipelineDefinitionsController : ControllerBase
     private readonly IPipelineDefinitionService _service;
     private readonly IDynamicPipelineRunner _runner;
     private readonly IPipelineRunRepository _runRepository;
+    private readonly FtpGetterAdapter _ftpGetter;
+    private readonly IPipelineInputDecoder _inputDecoder;
 
     public PipelineDefinitionsController(
         IPipelineDefinitionService service,
         IDynamicPipelineRunner runner,
-        IPipelineRunRepository runRepository)
+        IPipelineRunRepository runRepository,
+        FtpGetterAdapter ftpGetter,
+        IPipelineInputDecoder inputDecoder)
     {
         _service = service;
         _runner = runner;
         _runRepository = runRepository;
+        _ftpGetter = ftpGetter;
+        _inputDecoder = inputDecoder;
     }
 
     [HttpGet]
@@ -87,21 +94,59 @@ public sealed class PipelineDefinitionsController : ControllerBase
         }));
     }
 
+    [HttpGet("ftp-files")]
+    public async Task<IActionResult> GetFtpFiles(
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await _ftpGetter.GetAvailableFilesAsync(
+                cancellationToken));
+        }
+        catch (Exception exception) when (
+            exception is not OperationCanceledException)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status502BadGateway,
+                title: "FTP dosyaları alınamadı.",
+                detail: exception.Message);
+        }
+    }
+
     [HttpPost("{id}/run")]
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> Run(
         string id,
-        [FromForm] IFormFile? file,
+        IFormFile? file,
         [FromForm] string? runId,
         [FromForm] string? actorRole,
+        [FromForm] string? sourceType,
+        [FromForm] string? ftpPath,
         CancellationToken cancellationToken)
     {
-        if (file is null || file.Length == 0 || file.Length > MaximumFileSize)
+        bool useFtp = string.Equals(
+            sourceType,
+            "ftp",
+            StringComparison.OrdinalIgnoreCase);
+
+        if (!useFtp
+            && (file is null
+                || file.Length == 0
+                || file.Length > MaximumFileSize))
         {
             return BadRequest(new ProblemDetails
             {
                 Title = "Dosya geçersiz.",
                 Detail = "Boş olmayan ve en fazla 10 MB bir dosya yükleyin."
+            });
+        }
+
+        if (useFtp && string.IsNullOrWhiteSpace(ftpPath))
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "FTP dosya yolu gerekli.",
+                Detail = "Örneğin /input.json biçiminde bir yol girin."
             });
         }
 
@@ -114,16 +159,41 @@ public sealed class PipelineDefinitionsController : ControllerBase
             });
         }
 
-        using var reader = new StreamReader(
-            file.OpenReadStream(),
-            new UTF8Encoding(false, true));
-        var rawData = await reader.ReadToEndAsync(cancellationToken);
+        string rawData;
+        string fileName;
+
+        if (useFtp)
+        {
+            PipelineInput ftpInput = await _ftpGetter.GetDataAsync(
+                ftpPath!,
+                cancellationToken);
+            DecodedPipelineInput decoded =
+                _inputDecoder.Decode(ftpInput);
+            rawData = decoded.RawData;
+            fileName = ftpInput.FileName;
+        }
+        else
+        {
+            using var buffer = new MemoryStream();
+            await file!.CopyToAsync(buffer, cancellationToken);
+            var uploadedInput = new PipelineInput(
+                Path.GetFileName(file.FileName),
+                string.IsNullOrWhiteSpace(file.ContentType)
+                    ? PipelineInputMetadata.GetContentType(file.FileName)
+                    : file.ContentType,
+                buffer.ToArray());
+            DecodedPipelineInput decoded =
+                _inputDecoder.Decode(uploadedInput);
+            rawData = decoded.RawData;
+            fileName = uploadedInput.FileName;
+        }
+
         var result = await _runner.RunAsync(
             definition,
             string.IsNullOrWhiteSpace(runId)
                 ? Guid.NewGuid().ToString("N")
                 : runId.Trim(),
-            Path.GetFileName(file.FileName),
+            fileName,
             rawData,
             actorRole ?? "user",
             cancellationToken);

@@ -2,8 +2,8 @@ namespace MappingStudio.Api.Pipelines.FileMapping;
 
 public interface IGetterAdapter
 {
-    Task<string> GetDataAsync(CancellationToken cancellationToken);
+    Task<PipelineInput> GetDataAsync(CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<PipelineInputFile>> GetFilesAsync(
+    Task<IReadOnlyList<PipelineInput>> GetFilesAsync(
         CancellationToken cancellationToken);
 }

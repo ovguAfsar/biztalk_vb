@@ -65,6 +65,11 @@ export interface PipelineRunResult {
   output?: unknown;
 }
 
+export interface FtpRemoteFile {
+  name: string;
+  path: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class PipelineDefinitionApiService {
   private readonly http = inject(HttpClient);
@@ -98,16 +103,28 @@ export class PipelineDefinitionApiService {
     return this.http.delete<void>(`${this.baseUrl}/${id}`);
   }
 
+  getFtpFiles(): Observable<FtpRemoteFile[]> {
+    return this.http.get<FtpRemoteFile[]>(`${this.baseUrl}/ftp-files`);
+  }
+
   run(
     id: string,
-    file: File,
+    file: File | undefined,
     runId: string,
-    actorRole: 'admin' | 'user'
+    actorRole: 'admin' | 'user',
+    sourceType: 'upload' | 'ftp',
+    ftpPath?: string
   ): Observable<PipelineRunResult> {
     const body = new FormData();
-    body.append('file', file, file.name);
+    if (file) {
+      body.append('file', file, file.name);
+    }
     body.append('runId', runId);
     body.append('actorRole', actorRole);
+    body.append('sourceType', sourceType);
+    if (ftpPath) {
+      body.append('ftpPath', ftpPath);
+    }
     return this.http.post<PipelineRunResult>(
       `${this.baseUrl}/${id}/run`,
       body
