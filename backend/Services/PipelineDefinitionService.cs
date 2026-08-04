@@ -287,6 +287,8 @@ public sealed class DynamicPipelineRunner : IDynamicPipelineRunner
             {
                 var completionStatus = "completed";
                 var completionMessage = "Tamamlandı.";
+                IReadOnlyDictionary<string, string> completionDetails =
+                    new Dictionary<string, string>();
                 switch (step.Type)
                 {
                     case "source":
@@ -295,16 +297,42 @@ public sealed class DynamicPipelineRunner : IDynamicPipelineRunner
                             throw new InvalidOperationException("Kaynak dosya boş.");
                         }
                         output = rawData;
+                        completionMessage = "Kaynak dosya okundu.";
+                        completionDetails = new Dictionary<string, string>
+                        {
+                            ["Dosya"] = fileName,
+                            ["Karakter"] = rawData.Length.ToString(),
+                            ["Satır"] = CountLines(rawData).ToString()
+                        };
                         break;
                     case "pattern-detection":
+                        parsed ??= await _detector.DetectAndParseAsync(
+                            rawData,
+                            cancellationToken);
+                        output = parsed;
+                        completionMessage =
+                            $"{parsed.PatternType}/{parsed.Variant} deseni bulundu.";
+                        completionDetails = PatternDetails(parsed);
+                        break;
                     case "parse":
                         parsed ??= await _detector.DetectAndParseAsync(
                             rawData,
                             cancellationToken);
                         output = parsed;
+                        completionMessage =
+                            $"{parsed.DataRecords.Count} veri kaydı ayrıştırıldı.";
+                        completionDetails = ParseDetails(parsed);
                         break;
                     case "validation":
                         Validate(step, rawData, parsed, output);
+                        var validationScope =
+                            Setting(step, "scope")?.ToLowerInvariant() ?? "current";
+                        completionMessage = "Doğrulama başarıyla tamamlandı.";
+                        completionDetails = new Dictionary<string, string>
+                        {
+                            ["Kapsam"] = ValidationScopeLabel(validationScope),
+                            ["Sonuç"] = "Başarılı"
+                        };
                         break;
                     case "mapping":
                         var mappingId = Setting(step, "mappingId");
@@ -374,11 +402,21 @@ public sealed class DynamicPipelineRunner : IDynamicPipelineRunner
                                 " | ",
                                 mappingResult.Warnings);
                         }
+                        completionDetails = new Dictionary<string, string>
+                        {
+                            ["Eşleştirme"] = mapping.Name,
+                            ["Bağlantı"] = connections.Count.ToString(),
+                            ["Uyarı"] = mappingResult.Warnings.Count.ToString()
+                        };
                         break;
                     case "transform":
                     case "save":
                     case "notification":
                         EnsureOutput(output);
+                        completionDetails = new Dictionary<string, string>
+                        {
+                            ["Sonuç"] = "İşlem uygulandı"
+                        };
                         break;
                     case "output":
                         EnsureOutput(output);
@@ -386,6 +424,11 @@ public sealed class DynamicPipelineRunner : IDynamicPipelineRunner
                         {
                             output = outputMappingResult.Output;
                         }
+                        completionMessage = "Pipeline çıktısı hazırlandı.";
+                        completionDetails = new Dictionary<string, string>
+                        {
+                            ["Çıktı türü"] = output is string ? "Metin" : "JSON"
+                        };
                         break;
                     default:
                         throw new InvalidOperationException(
@@ -395,7 +438,8 @@ public sealed class DynamicPipelineRunner : IDynamicPipelineRunner
                 results.Add(Result(
                     step,
                     completionStatus,
-                    completionMessage));
+                    completionMessage,
+                    completionDetails));
                 await Notify(
                     step,
                     completionStatus,
@@ -506,14 +550,56 @@ public sealed class DynamicPipelineRunner : IDynamicPipelineRunner
     private static PipelineRunStepResult Result(
         PipelineStepDocument step,
         string status,
-        string message) => new()
+        string message,
+        IReadOnlyDictionary<string, string>? details = null) => new()
         {
             StepId = step.Id,
             Type = step.Type,
             Name = step.Name,
             Status = status,
-            Message = message
+            Message = message,
+            Details = details ?? new Dictionary<string, string>()
         };
+
+    private static IReadOnlyDictionary<string, string> PatternDetails(
+        FixedWidthParseResult parsed)
+    {
+        var details = new Dictionary<string, string>
+        {
+            ["Desen"] = parsed.PatternType,
+            ["Varyant"] = parsed.Variant,
+            ["Kütüphane"] = parsed.LibraryId
+        };
+        if (!string.IsNullOrWhiteSpace(parsed.InstitutionCode))
+        {
+            details["Kurum"] = parsed.InstitutionCode;
+        }
+        return details;
+    }
+
+    private static IReadOnlyDictionary<string, string> ParseDetails(
+        FixedWidthParseResult parsed) => new Dictionary<string, string>
+        {
+            ["Header kaydı"] = parsed.HeaderRecords.Count.ToString(),
+            ["Veri kaydı"] = parsed.DataRecords.Count.ToString(),
+            ["Footer kaydı"] = parsed.FooterRecords.Count.ToString(),
+            ["Alan sayısı"] = parsed.DataRecords.FirstOrDefault()?.Count
+                .ToString() ?? "0"
+        };
+
+    private static int CountLines(string rawData) => rawData
+        .Replace("\r\n", "\n", StringComparison.Ordinal)
+        .Replace('\r', '\n')
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Length;
+
+    private static string ValidationScopeLabel(string scope) => scope switch
+    {
+        "raw" => "Ham veri",
+        "parsed" => "Ayrıştırılmış veri",
+        "mapped" => "Eşleştirilmiş veri",
+        _ => "Güncel çıktı"
+    };
 
     private static string NormalizeActorRole(string actorRole) =>
         actorRole.Equals("admin", StringComparison.OrdinalIgnoreCase)

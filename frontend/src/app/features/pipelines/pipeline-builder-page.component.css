@@ -508,6 +508,39 @@ select option {
   color: #6d6962;
 }
 
+.step-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 7px 0 0;
+}
+
+.step-details div {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 6px 9px;
+  border: 1px solid #e4bd73;
+  border-radius: 9px;
+  background: #fff1cf;
+}
+
+.step-details dt {
+  color: #8a5a18;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.step-details dd {
+  margin: 0;
+  color: #4f3b20;
+  font-size: 12px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
 .mapping-connections {
   display: flex !important;
   flex-wrap: wrap;
