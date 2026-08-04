@@ -498,6 +498,16 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
       : message;
   }
 
+  protected stepDetails(step: PipelineStep): Array<{ label: string; value: string }> {
+    const details = this.runResult?.steps.find(
+      item => item.stepId === step.id
+    )?.details;
+    return Object.entries(details ?? {}).map(([label, value]) => ({
+      label,
+      value
+    }));
+  }
+
   protected statusLabel(status: string): string {
     switch (status) {
       case 'running':

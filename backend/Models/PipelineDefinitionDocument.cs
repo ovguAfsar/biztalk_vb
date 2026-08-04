@@ -69,6 +69,9 @@ public sealed class PipelineRunStepResult
     public required string Status { get; init; }
 
     public string? Message { get; init; }
+
+    public IReadOnlyDictionary<string, string> Details { get; init; }
+        = new Dictionary<string, string>();
 }
 
 public sealed class PipelineRunDocument

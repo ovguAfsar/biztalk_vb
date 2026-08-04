@@ -61,6 +61,7 @@ export interface PipelineRunResult {
     name: string;
     status: string;
     message?: string;
+    details?: Record<string, string>;
   }>;
   output?: unknown;
 }

@@ -239,6 +239,12 @@
                 </em>
               </span>
             </div>
+            <dl class="step-details" *ngIf="stepDetails(step).length > 0">
+              <div *ngFor="let detail of stepDetails(step)">
+                <dt>{{ detail.label }}</dt>
+                <dd>{{ detail.value }}</dd>
+              </div>
+            </dl>
           </div>
           <span class="status">{{ statusLabel(stepStatus(step)) }}</span>
         </article>
@@ -344,6 +350,12 @@
                   </em>
                 </span>
               </div>
+              <dl class="step-details" *ngIf="stepDetails(step).length > 0">
+                <div *ngFor="let detail of stepDetails(step)">
+                  <dt>{{ detail.label }}</dt>
+                  <dd>{{ detail.value }}</dd>
+                </div>
+              </dl>
             </div>
             <span class="status">{{ statusLabel(stepStatus(step)) }}</span>
           </article>
