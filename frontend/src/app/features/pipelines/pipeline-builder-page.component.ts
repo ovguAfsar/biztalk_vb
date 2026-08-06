@@ -82,6 +82,7 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
   protected sourceType: 'upload' | 'ftp' = 'upload';
   protected ftpPath = '';
   protected ftpFiles: FtpRemoteFile[] = [];
+  protected saveOutputToFtp = false;
   protected isLoadingFtpFiles = false;
   protected runResult?: PipelineRunResult;
   protected liveStatuses = new Map<string, PipelineStatusUpdate>();
@@ -380,7 +381,8 @@ export class PipelineBuilderPageComponent implements OnInit, OnDestroy {
       runId,
       this.isAdmin ? 'admin' : 'user',
       this.sourceType,
-      this.sourceType === 'ftp' ? this.ftpPath.trim() : undefined
+      this.sourceType === 'ftp' ? this.ftpPath.trim() : undefined,
+      this.saveOutputToFtp
     ).pipe(finalize(() => {
       this.backendRunFinished = true;
       void this.api.disconnect();

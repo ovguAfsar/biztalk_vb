@@ -122,6 +122,7 @@ public sealed class PipelineDefinitionsController : ControllerBase
         [FromForm] string? actorRole,
         [FromForm] string? sourceType,
         [FromForm] string? ftpPath,
+        [FromForm] bool saveOutputToFtp,
         CancellationToken cancellationToken)
     {
         bool useFtp = string.Equals(
@@ -196,6 +197,7 @@ public sealed class PipelineDefinitionsController : ControllerBase
             fileName,
             rawData,
             actorRole ?? "user",
+            saveOutputToFtp,
             cancellationToken);
         return Ok(result);
     }

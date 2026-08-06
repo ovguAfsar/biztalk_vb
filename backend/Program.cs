@@ -95,6 +95,7 @@ string getterType = builder.Configuration[
 
 builder.Services.AddScoped<FileGetterAdapter>();
 builder.Services.AddScoped<FtpGetterAdapter>();
+builder.Services.AddScoped<FtpSenderAdapter>();
 
 if (getterType.Equals("Ftp", StringComparison.OrdinalIgnoreCase))
 {
