@@ -205,6 +205,14 @@
               </option>
             </select>
           </label>
+          <label class="ftp-output-option">
+            <input
+              type="checkbox"
+              [(ngModel)]="saveOutputToFtp"
+              [disabled]="isRunning || selected.status !== 'active'"
+            >
+            Çıktıyı FTP’ye kaydet
+          </label>
         </div>
         <button
           type="button"
@@ -323,6 +331,14 @@
                   {{ ftpFile.name }}
                 </option>
               </select>
+            </label>
+            <label class="ftp-output-option">
+              <input
+                type="checkbox"
+                [(ngModel)]="saveOutputToFtp"
+                [disabled]="isRunning"
+              >
+              Çıktıyı FTP’ye kaydet
             </label>
           </div>
         </header>

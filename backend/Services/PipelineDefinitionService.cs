@@ -4,6 +4,7 @@ using MappingStudio.Api.Hubs;
 using MappingStudio.Api.Models;
 using MappingStudio.Api.Options;
 using MappingStudio.Api.Pipelines.FixedWidth;
+using MappingStudio.Api.Pipelines.FileMapping;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
@@ -37,6 +38,7 @@ public interface IDynamicPipelineRunner
         string fileName,
         string rawData,
         string actorRole,
+        bool saveOutputToFtp,
         CancellationToken cancellationToken);
 }
 
@@ -254,17 +256,20 @@ public sealed class DynamicPipelineRunner : IDynamicPipelineRunner
     private readonly IMappingService _mappingService;
     private readonly IPipelineStatusNotifier _notifier;
     private readonly IPipelineRunRepository _runRepository;
+    private readonly FtpSenderAdapter _ftpSender;
 
     public DynamicPipelineRunner(
         IFixedWidthPatternDetector detector,
         IMappingService mappingService,
         IPipelineStatusNotifier notifier,
-        IPipelineRunRepository runRepository)
+        IPipelineRunRepository runRepository,
+        FtpSenderAdapter ftpSender)
     {
         _detector = detector;
         _mappingService = mappingService;
         _notifier = notifier;
         _runRepository = runRepository;
+        _ftpSender = ftpSender;
     }
 
     public async Task<PipelineRunResult> RunAsync(
@@ -273,6 +278,7 @@ public sealed class DynamicPipelineRunner : IDynamicPipelineRunner
         string fileName,
         string rawData,
         string actorRole,
+        bool saveOutputToFtp,
         CancellationToken cancellationToken)
     {
         var startedAt = DateTime.UtcNow;
@@ -427,8 +433,20 @@ public sealed class DynamicPipelineRunner : IDynamicPipelineRunner
                         completionMessage = "Pipeline çıktısı hazırlandı.";
                         completionDetails = new Dictionary<string, string>
                         {
-                            ["Çıktı türü"] = output is string ? "Metin" : "JSON"
+                            ["Çıktı türü"] = output is string ? "Metin" : "JSON",
+                            ["Hedef"] = saveOutputToFtp
+                                ? "FTP sunucusu"
+                                : "Tarayıcı"
                         };
+                        if (saveOutputToFtp)
+                        {
+                            await _ftpSender.SendAsync(
+                                fileName,
+                                output,
+                                cancellationToken);
+                            completionMessage =
+                                "Pipeline çıktısı hazırlandı ve FTP sunucusuna kaydedildi.";
+                        }
                         break;
                     default:
                         throw new InvalidOperationException(

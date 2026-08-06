@@ -114,7 +114,8 @@ export class PipelineDefinitionApiService {
     runId: string,
     actorRole: 'admin' | 'user',
     sourceType: 'upload' | 'ftp',
-    ftpPath?: string
+    ftpPath?: string,
+    saveOutputToFtp = false
   ): Observable<PipelineRunResult> {
     const body = new FormData();
     if (file) {
@@ -123,6 +124,7 @@ export class PipelineDefinitionApiService {
     body.append('runId', runId);
     body.append('actorRole', actorRole);
     body.append('sourceType', sourceType);
+    body.append('saveOutputToFtp', String(saveOutputToFtp));
     if (ftpPath) {
       body.append('ftpPath', ftpPath);
     }
