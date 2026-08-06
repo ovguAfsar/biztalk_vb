@@ -45,7 +45,7 @@ const STEP_CATALOG: StepCatalogItem[] = [
   { type: 'notification', name: 'Bildirim', description: 'Çalışma sonucunu bildir', icon: '◉' }
 ];
 
-const VISUAL_UPDATE_INTERVAL_MS = 450;
+const VISUAL_UPDATE_INTERVAL_MS = 350;
 
 @Component({
   selector: 'app-pipeline-builder-page',
